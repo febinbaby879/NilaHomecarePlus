@@ -12,7 +12,23 @@ const products = [
     tag: "HAND CARE",
     price: 99,
     desc: "A gentle everyday hand wash with a fresh, uplifting fragrance.",
-    images: ["assets/handwash-1.png", "assets/handwash-2.png"],
+    images: [
+      "assets/Modern Hand Wash Splash Advertisement.png",
+      "assets/Modern Hand Wash Advertisement.png",
+    ],
+  },
+  {
+    id: "dishwash",
+    name: "Fresh Dish Wash",
+    category: "wash",
+    tag: "LAUNDRY",
+    price: 149,
+    desc: "Helps lift everyday dirt and leaves clothes feeling fresh.",
+    images: [
+      "assets/Modern Anti-Bacterial Lemon Dishwash Ad.png",
+      "assets/Modern Dish Wash Lemon Freshness.png",
+      "assets/Nila Homeware Sparkling Kitchen Essentials-1.png",
+    ],
   },
   {
     id: "clothwash",
@@ -21,16 +37,12 @@ const products = [
     tag: "LAUNDRY",
     price: 149,
     desc: "Helps lift everyday dirt and leaves clothes feeling fresh.",
-    images: ["assets/clothwash-1.png", "assets/clothwash-2.png"],
-  },
-  {
-    id: "floorcleaner",
-    name: "Lemon Floor Cleaner",
-    category: "surface",
-    tag: "FLOOR CARE",
-    price: 120,
-    desc: "A bright lemon-fresh clean for your everyday floor routine.",
-    images: ["assets/floorcleaner-1.png", "assets/floorcleaner-2.png"],
+    images: [
+      "assets/a_clean_product_shot_of_the_same_bottle_on_a_white.png",
+      "assets/Modern Pure Wash Detergent Advertisement.png",
+      "assets/Fresh Laundry Care Essentials-5.png",
+      "assets/Modern Pure Wash Detergent Bottle.png",
+    ],
   },
   {
     id: "phenyl",
@@ -39,7 +51,11 @@ const products = [
     tag: "HOME CARE",
     price: 110,
     desc: "A crisp pine fragrance for routine cleaning around the home.",
-    images: ["assets/phenyl-1.png", "assets/phenyl-2.png"],
+    images: [
+      "assets/Modern Toilet Cleaner Product Poster.png",
+      "assets/Modern Phenyl_ Powerful Cleaning.png",
+      "assets/Modern Phenyl_ Powerful Cleaning.png",
+    ],
   },
   {
     id: "toiletcleaner",
@@ -48,7 +64,10 @@ const products = [
     tag: "BATHROOM",
     price: 95,
     desc: "A practical bathroom-cleaning essential for your home.",
-    images: ["assets/toiletcleaner-1.png", "assets/toiletcleaner-2.png"],
+    images: [
+      "assets/Modern Toilet Cleaner Product Poster.png",
+      "assets/toiletcleaner-2.png",
+    ],
   },
 ];
 const quantities = Object.fromEntries(products.map((p) => [p.id, 0]));
@@ -58,131 +77,135 @@ const grid = document.getElementById("productGrid");
 const orderLines = document.getElementById("orderLines");
 // Track selected products separately from their quantities.
 const selectedProducts = Object.fromEntries(products.map((p) => [p.id, false]));
-function renderProducts(filter = "all") {
-  grid.innerHTML = "";
+function buildProductCard(p) {
+  const card = document.createElement("article");
+  card.className = "product-card";
+  card.dataset.id = p.id;
+  card.dataset.category = p.category;
 
-  products
-    .filter((p) => filter === "all" || p.category === filter)
-    .forEach((p) => {
-      const card = document.createElement("article");
+  card.innerHTML = `
+    <div class="product-image">
+      <span class="category-pill">${p.tag}</span>
 
-      card.className =
-        "product-card" + (selectedProducts[p.id] ? " selected" : "");
+      <img id="image-${p.id}"
+        src="${p.images[0]}"
+        alt="${p.name}" />
 
-      card.innerHTML = `
-        <div class="product-image">
-          <span class="category-pill">${p.tag}</span>
+      <div class="image-dots">
+        ${p.images
+          .map(
+            (_, i) => `
+          <button type="button"
+            class="${i === 0 ? "active" : ""}"
+            aria-label="View ${p.name} image ${i + 1}"
+            data-image="${i}">
+          </button>
+        `,
+          )
+          .join("")}
+      </div>
+    </div>
 
-          <img id="image-${p.id}"
-            src="${p.images[0]}"
-            alt="${p.name}" />
+    <div class="product-info">
+      <div class="product-title-row">
+        <h3>${p.name}</h3>
+        <span class="price">${money(p.price)}</span>
+      </div>
 
-          <div class="image-dots">
-            ${p.images
-              .map(
-                (_, i) => `
-              <button type="button"
-                class="${i === 0 ? "active" : ""}"
-                aria-label="View image ${i + 1}"
-                data-image="${i}">
-              </button>
-            `,
-              )
-              .join("")}
-          </div>
+      <p class="product-desc">${p.desc}</p>
+
+      <div class="product-bottom" hidden>
+        <span class="qty-label">QUANTITY</span>
+
+        <div class="qty-control">
+          <button type="button" data-change="-1" aria-label="Decrease ${p.name} quantity">−</button>
+          <span id="qty-${p.id}">0</span>
+          <button type="button" class="plus" data-change="1" aria-label="Increase ${p.name} quantity">+</button>
         </div>
+      </div>
 
-        <div class="product-info">
-          <div class="product-title-row">
-            <h3>${p.name}</h3>
-            <span class="price">${money(p.price)}</span>
-          </div>
+      <div class="select-hint">
+        Click to select
+      </div>
+    </div>
+  `;
 
-          <p class="product-desc">${p.desc}</p>
+  // Clicking the entire card selects or deselects it without rebuilding the grid.
+  card.addEventListener("click", (e) => {
+    if (e.target.closest(".qty-control") || e.target.closest(".image-dots")) {
+      return;
+    }
 
-          ${
-            selectedProducts[p.id]
-              ? `
-                <div class="product-bottom">
-                  <span class="qty-label">QUANTITY</span>
+    selectedProducts[p.id] = !selectedProducts[p.id];
+    quantities[p.id] = selectedProducts[p.id] ? 1 : 0;
 
-                  <div class="qty-control">
-                    <button type="button" data-change="-1">−</button>
-                    <span id="qty-${p.id}">${quantities[p.id]}</span>
-                    <button type="button" class="plus" data-change="1">+</button>
-                  </div>
-                </div>
-              `
-              : `
-                <div class="select-hint">
-                  Click to select
-                </div>
-              `
-          }
-        </div>
-      `;
+    updateProductCard(p.id);
+    renderOrder();
+  });
 
-      // Clicking the entire card selects or deselects it.
-      card.addEventListener("click", (e) => {
-        // Do not select/deselect when clicking quantity controls or image dots.
-        if (
-          e.target.closest(".qty-control") ||
-          e.target.closest(".image-dots")
-        ) {
-          return;
-        }
-
-        selectedProducts[p.id] = !selectedProducts[p.id];
-
-        if (selectedProducts[p.id]) {
-          quantities[p.id] = 1;
-        } else {
-          quantities[p.id] = 0;
-        }
-
-        renderProducts(filter);
-        renderOrder();
-      });
-
-      // Quantity controls.
-      card.querySelectorAll("[data-change]").forEach((btn) => {
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          changeQty(p.id, Number(btn.dataset.change));
-        });
-      });
-
-      // Image gallery.
-      card.querySelectorAll(".image-dots button").forEach((btn) => {
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-
-          const index = Number(btn.dataset.image);
-
-          document.getElementById(`image-${p.id}`).src = p.images[index];
-
-          card.querySelectorAll(".image-dots button").forEach((b, i) => {
-            b.classList.toggle("active", i === index);
-          });
-        });
-      });
-
-      grid.appendChild(card);
+  // Quantity controls.
+  card.querySelectorAll("[data-change]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      changeQty(p.id, Number(btn.dataset.change));
     });
+  });
+
+  // Image gallery.
+  card.querySelectorAll(".image-dots button").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+
+      const index = Number(btn.dataset.image);
+      document.getElementById(`image-${p.id}`).src = p.images[index];
+
+      card.querySelectorAll(".image-dots button").forEach((b, i) => {
+        b.classList.toggle("active", i === index);
+      });
+    });
+  });
+
+  return card;
+}
+
+function updateProductCard(id) {
+  const card = grid.querySelector(`.product-card[data-id="${id}"]`);
+  if (!card) return;
+
+  const isSelected = Boolean(selectedProducts[id]);
+  card.classList.toggle("selected", isSelected);
+
+  const bottom = card.querySelector(".product-bottom");
+  const hint = card.querySelector(".select-hint");
+  const qtyEl = card.querySelector(`#qty-${id}`);
+
+  if (bottom) bottom.hidden = !isSelected;
+  if (hint) hint.hidden = isSelected;
+  if (qtyEl) qtyEl.textContent = quantities[id];
+}
+
+function renderProducts(filter = "all") {
+  if (!grid.children.length) {
+    const fragment = document.createDocumentFragment();
+    products.forEach((p) => {
+      fragment.appendChild(buildProductCard(p));
+    });
+    grid.appendChild(fragment);
+  }
+
+  products.forEach((p) => {
+    const card = grid.querySelector(`.product-card[data-id="${p.id}"]`);
+    if (!card) return;
+    card.hidden = !(filter === "all" || p.category === filter);
+    updateProductCard(p.id);
+  });
 }
 
 function changeQty(id, delta) {
   quantities[id] = Math.max(0, quantities[id] + delta);
+  selectedProducts[id] = quantities[id] > 0;
 
-  // Automatically deselect when quantity becomes zero.
-  if (quantities[id] === 0) {
-    selectedProducts[id] = false;
-  }
-
-  const activeFilter =
-    document.querySelector(".filter.active")?.dataset.filter || "all";
-
-  renderProducts(activeFilter);
+  updateProductCard(id);
   renderOrder();
 }
 
@@ -196,33 +219,59 @@ function renderOrder() {
     ? "Your favourites"
     : "A fresh start";
   document.getElementById("orderTotal").textContent = money(total);
+
   if (!chosen.length) {
     orderLines.innerHTML =
       '<div class="empty-state"><span>＋</span><p>Your basket is waiting.</p><small>Add a few home-care favourites to get started.</small></div>';
-  } else {
-    orderLines.innerHTML = chosen
-      .map(
-        (p) => `<div class="order-line">
-      <div class="checkout-item-left"><img class="checkout-thumb" src="${p.images[0]}" alt="">
-        <div><div class="checkout-item-name">${p.name}</div><small>${money(p.price)} each</small></div>
-      </div>
-      <div class="checkout-controls">
-        <button type="button" data-order-change="-1" data-id="${p.id}" aria-label="Decrease quantity">−</button>
-        <span>${quantities[p.id]}</span>
-        <button type="button" data-order-change="1" data-id="${p.id}" aria-label="Increase quantity">+</button>
-      </div>
-      <strong>${money(p.price * quantities[p.id])}</strong>
-    </div>`,
-      )
-      .join("");
-    orderLines
-      .querySelectorAll("[data-order-change]")
-      .forEach((btn) =>
-        btn.addEventListener("click", () =>
-          changeQty(btn.dataset.id, Number(btn.dataset.orderChange)),
-        ),
-      );
+    return;
   }
+
+  orderLines.querySelector(".empty-state")?.remove();
+
+  const chosenIds = new Set(chosen.map((p) => p.id));
+  orderLines.querySelectorAll(".order-line").forEach((line) => {
+    if (!chosenIds.has(line.dataset.id)) {
+      line.remove();
+    }
+  });
+
+  chosen.forEach((p) => {
+    let line = orderLines.querySelector(`.order-line[data-id="${p.id}"]`);
+    const qty = quantities[p.id];
+    const lineTotal = money(p.price * qty);
+
+    if (!line) {
+      line = document.createElement("div");
+      line.className = "order-line";
+      line.dataset.id = p.id;
+      line.innerHTML = `
+        <div class="checkout-item-left">
+          <img class="checkout-thumb" src="${p.images[0]}" alt="">
+          <div>
+            <div class="checkout-item-name">${p.name}</div>
+            <small>${money(p.price)} each</small>
+          </div>
+        </div>
+        <div class="checkout-controls">
+          <button type="button" data-order-change="-1" data-id="${p.id}" aria-label="Decrease ${p.name} quantity">−</button>
+          <span class="order-line-qty">${qty}</span>
+          <button type="button" data-order-change="1" data-id="${p.id}" aria-label="Increase ${p.name} quantity">+</button>
+        </div>
+        <strong class="order-line-total">${lineTotal}</strong>
+      `;
+      line
+        .querySelectorAll("[data-order-change]")
+        .forEach((btn) =>
+          btn.addEventListener("click", () =>
+            changeQty(btn.dataset.id, Number(btn.dataset.orderChange)),
+          ),
+        );
+      orderLines.appendChild(line);
+    } else {
+      line.querySelector(".order-line-qty").textContent = qty;
+      line.querySelector(".order-line-total").textContent = lineTotal;
+    }
+  });
 }
 document.getElementById("filters").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-filter]");
