@@ -1,0 +1,365 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: admins
+    // Document ID: Firebase Auth UID ({uid})
+    // Fields:
+    //   - Managed exclusively via Firebase Console or Admin SDK (read-only for self).
+    //
+    // Collection: orders
+    // Document ID: client-generated or addDoc-generated {orderId}
+    // Fields:
+    //   - orderId: string (optional on create, == {orderId}, 4..120 chars, immutable)
+    //   - customerName: string (required, 2..120 chars, immutable)
+    //   - phoneNumber: string (required, 7..20 chars, immutable)
+    //   - deliveryAddress: string (required, 5..500 chars, immutable)
+    //   - products: list (required, 1..50 items, first 10 validated, immutable)
+    //       Each item map (exact keys):
+    //         { id: string (1..60), name: string (1..120), quantity: int (1..1000),
+    //           price: number (> 0 && <= 100000), lineTotal: number (> 0 && <= 1000000) }
+    //   - totalAmount: number (required, > 0 && <= 1000000, immutable)
+    //   - orderStatus: string (required, 'Pending' on create;
+    //       'Pending' | 'Confirmed' | 'Out for delivery' | 'Delivered' | 'Cancelled' on update)
+    //   - deliveryStatus: string (optional, 'Pending' on create;
+    //       'Pending' | 'Packed' | 'Out for delivery' | 'Delivered' | 'Cancelled' on update)
+    //   - paymentStatus: string (optional, 'Pending' | 'Unpaid' on create;
+    //       'Pending' | 'Unpaid' | 'Paid' | 'Refunded' on update)
+    //   - createdAt: timestamp (required, == request.time on create, immutable)
+    //   - latitude: number | null (optional, -90..90 if non-null, immutable)
+    //   - longitude: number | null (optional, -180..180 if non-null, immutable)
+    //   - mapUrl: string | null (optional, 10..200 chars Google Maps URL if non-null, immutable)
+    //   - updatedAt: timestamp (absent on create; == request.time on update)
+    //
+    // Collection: products
+    // Document ID: product slug or auto-generated {productId}
+    // Fields:
+    //   - id: string (optional, 1..60 chars)
+    //   - name: string (required, 1..120 chars)
+    //   - price: number (required, > 0 && <= 100000)
+    //   - category: string (optional, 1..60 chars)
+    //   - tag: string (optional, 1..60 chars)
+    //   - description: string (optional, 0..2000 chars)
+    //   - desc: string (optional, 0..2000 chars)
+    //   - active: bool (optional)
+    //   - inStock: bool (optional)
+    //   - images: list (optional, 0..10 strings, each 1..500 chars)
+    //   - createdAt: timestamp (optional, immutable once set)
+    //   - updatedAt: timestamp (optional)
+    //
+    // Collection: customers
+    // Document ID: auto-generated or normalized {customerId}
+    // Fields (contains PII - admin only):
+    //   - name: string (required, 2..120 chars)
+    //   - phone: string (required, 7..20 chars)
+    //   - address: string (optional, 0..500 chars)
+    //   - notes: string (optional, 0..1000 chars)
+    //   - createdAt: timestamp (optional, immutable once set)
+    //   - updatedAt: timestamp (optional)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated Firebase Auth user.
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user is an admin via server-assigned custom
+    // claims or a server-managed /admins/{uid} allowlist document.
+    function isAdmin() {
+      return isAuthenticated() && (
+        ('role' in request.auth.token && request.auth.token.role == 'admin') ||
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        // Optional email allowlist alternative (uncomment and set your
+        // verified admin emails only if needed):
+        // || ('email_verified' in request.auth.token &&
+        //     request.auth.token.email_verified == true &&
+        //     'email' in request.auth.token &&
+        //     request.auth.token.email in ['admin@example.com'])
+      );
+    }
+
+    // Check if the authenticated user is admin or authorized delivery staff.
+    function isStaff() {
+      return isAdmin() || (
+        isAuthenticated() && (
+          ('role' in request.auth.token && request.auth.token.role == 'delivery') ||
+          ('delivery' in request.auth.token && request.auth.token.delivery == true)
+        )
+      );
+    }
+
+    // Validate required fields exist on the resulting document.
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the resulting document contains only allowed fields.
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not changed on update.
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string type and inclusive length bounds.
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate optional string field (if present, must be string within bounds).
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+         data[field].size() >= minLen &&
+         data[field].size() <= maxLen);
+    }
+
+    // Validate optional boolean field.
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    // Validate optional timestamp field.
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    // Validate Google Maps coordinate link format generated by the storefront.
+    function isValidGoogleMapsUrl(url) {
+      return url is string &&
+        url.matches('^https://www\\.google\\.com/maps\\?q=-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?,-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?$');
+    }
+
+    // Validate optional GPS pin fields (omitted, null, or valid paired coordinates + mapUrl).
+    function isValidOptionalLocation(data) {
+      return (!('latitude' in data) || data.latitude == null ||
+              (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+             (!('longitude' in data) || data.longitude == null ||
+              (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+             (('latitude' in data && data.latitude != null) ==
+              ('longitude' in data && data.longitude != null)) &&
+             (!('mapUrl' in data) || data.mapUrl == null ||
+              (data.mapUrl is string &&
+               data.mapUrl.size() >= 10 &&
+               data.mapUrl.size() <= 200 &&
+               isValidGoogleMapsUrl(data.mapUrl)));
+    }
+
+    // Validate an individual line item inside the products array.
+    function isValidOrderItem(item) {
+      return item is map &&
+        item.keys().hasOnly(['id', 'name', 'quantity', 'price', 'lineTotal']) &&
+        item.keys().hasAll(['id', 'name', 'quantity', 'price', 'lineTotal']) &&
+        item.id is string && item.id.size() >= 1 && item.id.size() <= 60 &&
+        item.name is string && item.name.size() >= 1 && item.name.size() <= 120 &&
+        item.quantity is int && item.quantity >= 1 && item.quantity <= 1000 &&
+        item.price is number && item.price > 0 && item.price <= 100000 &&
+        item.lineTotal is number && item.lineTotal > 0 && item.lineTotal <= 1000000;
+    }
+
+    // Validate products list bounds and item schemas (first 10 items checked
+    // explicitly to stay well within Firestore's 1,000-expression limit).
+    function isValidProductList(items) {
+      return items is list &&
+        items.size() >= 1 &&
+        items.size() <= 50 &&
+        isValidOrderItem(items[0]) &&
+        (items.size() <= 1 || isValidOrderItem(items[1])) &&
+        (items.size() <= 2 || isValidOrderItem(items[2])) &&
+        (items.size() <= 3 || isValidOrderItem(items[3])) &&
+        (items.size() <= 4 || isValidOrderItem(items[4])) &&
+        (items.size() <= 5 || isValidOrderItem(items[5])) &&
+        (items.size() <= 6 || isValidOrderItem(items[6])) &&
+        (items.size() <= 7 || isValidOrderItem(items[7])) &&
+        (items.size() <= 8 || isValidOrderItem(items[8])) &&
+        (items.size() <= 9 || isValidOrderItem(items[9]));
+    }
+
+    // Validate an individual image URL or relative asset path in a product's images list.
+    function isValidImageItem(img) {
+      return img is string && img.size() >= 1 && img.size() <= 500;
+    }
+
+    // Validate optional product images list (max 10 items, all checked).
+    function isValidImageList(images) {
+      return images is list &&
+        images.size() <= 10 &&
+        (images.size() <= 0 || isValidImageItem(images[0])) &&
+        (images.size() <= 1 || isValidImageItem(images[1])) &&
+        (images.size() <= 2 || isValidImageItem(images[2])) &&
+        (images.size() <= 3 || isValidImageItem(images[3])) &&
+        (images.size() <= 4 || isValidImageItem(images[4])) &&
+        (images.size() <= 5 || isValidImageItem(images[5])) &&
+        (images.size() <= 6 || isValidImageItem(images[6])) &&
+        (images.size() <= 7 || isValidImageItem(images[7])) &&
+        (images.size() <= 8 || isValidImageItem(images[8])) &&
+        (images.size() <= 9 || isValidImageItem(images[9]));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidOrder(data, orderId) {
+      return hasRequiredFields([
+          'customerName', 'phoneNumber', 'deliveryAddress',
+          'products', 'totalAmount', 'orderStatus', 'createdAt'
+        ]) &&
+        (!('orderId' in data) || (
+          data.orderId is string &&
+          data.orderId == orderId &&
+          data.orderId.size() >= 4 &&
+          data.orderId.size() <= 120
+        )) &&
+        validStringLength('customerName', 2, 120) &&
+        validStringLength('phoneNumber', 7, 20) &&
+        validStringLength('deliveryAddress', 5, 500) &&
+        isValidProductList(data.products) &&
+        data.totalAmount is number &&
+        data.totalAmount > 0 &&
+        data.totalAmount <= 1000000 &&
+        data.orderStatus in ['Pending', 'Confirmed', 'Out for delivery', 'Delivered', 'Cancelled'] &&
+        (!('deliveryStatus' in data) ||
+          data.deliveryStatus in ['Pending', 'Packed', 'Out for delivery', 'Delivered', 'Cancelled']) &&
+        (!('paymentStatus' in data) ||
+          data.paymentStatus in ['Pending', 'Unpaid', 'Paid', 'Refunded']) &&
+        data.createdAt is timestamp &&
+        isValidOptionalTimestamp(data, 'updatedAt') &&
+        isValidOptionalLocation(data);
+    }
+
+    function isValidProduct(data) {
+      return hasRequiredFields(['name', 'price']) &&
+        hasOnlyAllowedFields([
+          'id', 'name', 'price', 'category', 'tag',
+          'description', 'desc', 'active', 'inStock',
+          'images', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOptionalString(data, 'id', 1, 60) &&
+        validStringLength('name', 1, 120) &&
+        data.price is number &&
+        data.price > 0 &&
+        data.price <= 100000 &&
+        isValidOptionalString(data, 'category', 1, 60) &&
+        isValidOptionalString(data, 'tag', 1, 60) &&
+        isValidOptionalString(data, 'description', 0, 2000) &&
+        isValidOptionalString(data, 'desc', 0, 2000) &&
+        isValidOptionalBool(data, 'active') &&
+        isValidOptionalBool(data, 'inStock') &&
+        (!('images' in data) || isValidImageList(data.images)) &&
+        isValidOptionalTimestamp(data, 'createdAt') &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidCustomer(data) {
+      return hasRequiredFields(['name', 'phone']) &&
+        hasOnlyAllowedFields([
+          'name', 'phone', 'address', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        validStringLength('name', 2, 120) &&
+        validStringLength('phone', 7, 20) &&
+        isValidOptionalString(data, 'address', 0, 500) &&
+        isValidOptionalString(data, 'notes', 0, 1000) &&
+        isValidOptionalTimestamp(data, 'createdAt') &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /admins/{uid} {
+      // Users can check their own admin membership; client writes are never allowed.
+      allow read: if isAuthenticated() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /orders/{orderId} {
+      // Only authenticated staff (admins and delivery staff) can read orders (contains PII).
+      allow read: if isStaff();
+
+      // Public storefront checkout allows unauthenticated order creation with strict validation.
+      allow create: if isValidOrder(request.resource.data, orderId) &&
+        hasOnlyAllowedFields([
+          'orderId', 'customerName', 'phoneNumber', 'deliveryAddress',
+          'products', 'totalAmount', 'orderStatus', 'deliveryStatus',
+          'paymentStatus', 'createdAt', 'latitude', 'longitude', 'mapUrl'
+        ]) &&
+        request.resource.data.orderStatus == 'Pending' &&
+        (!('deliveryStatus' in request.resource.data) ||
+          request.resource.data.deliveryStatus == 'Pending') &&
+        (!('paymentStatus' in request.resource.data) ||
+          request.resource.data.paymentStatus in ['Pending', 'Unpaid']) &&
+        request.resource.data.createdAt == request.time;
+
+      // Only authenticated staff can update order, delivery, and payment statuses.
+      allow update: if isStaff() &&
+        isValidOrder(request.resource.data, orderId) &&
+        hasOnlyAllowedFields([
+          'orderId', 'customerName', 'phoneNumber', 'deliveryAddress',
+          'products', 'totalAmount', 'orderStatus', 'deliveryStatus',
+          'paymentStatus', 'createdAt', 'latitude', 'longitude', 'mapUrl',
+          'updatedAt'
+        ]) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'orderStatus', 'deliveryStatus', 'paymentStatus', 'updatedAt'
+        ]) &&
+        areImmutableFieldsUnchanged([
+          'orderId', 'customerName', 'phoneNumber', 'deliveryAddress',
+          'products', 'totalAmount', 'createdAt',
+          'latitude', 'longitude', 'mapUrl'
+        ]) &&
+        request.resource.data.updatedAt == request.time;
+
+      // Only admins can delete orders.
+      allow delete: if isAdmin();
+    }
+
+    match /products/{productId} {
+      // Public storefront catalog (contains no PII).
+      allow read: if true;
+
+      // Only admins can create, update, or delete catalog products.
+      allow create: if isAdmin() && isValidProduct(request.resource.data);
+
+      allow update: if isAdmin() &&
+        isValidProduct(request.resource.data) &&
+        (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt']));
+
+      allow delete: if isAdmin();
+    }
+
+    match /customers/{customerId} {
+      // Customer records contain PII and are restricted strictly to admins.
+      allow read: if isAdmin();
+
+      allow create: if isAdmin() && isValidCustomer(request.resource.data);
+
+      allow update: if isAdmin() &&
+        isValidCustomer(request.resource.data) &&
+        (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt']));
+
+      allow delete: if isAdmin();
+    }
+
+    // Default deny all other collections and documents.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

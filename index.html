@@ -5,9 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f8f5ee" />
     <title>Nila Homeware Plus</title>
-    <link rel="icon" type="image/png" sizes="512x512" href="assets/favicon.png?v=2" />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="512x512"
+      href="assets/favicon.png?v=2"
+    />
     <link rel="shortcut icon" type="image/png" href="assets/favicon.png?v=2" />
-    <link rel="apple-touch-icon" sizes="512x512" href="assets/favicon.png?v=2" />
+    <link
+      rel="apple-touch-icon"
+      sizes="512x512"
+      href="assets/favicon.png?v=2"
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -101,31 +110,63 @@
             Delivery charges, if any, can be confirmed on WhatsApp.
           </p>
 
-          <form id="checkoutForm">
-            <label for="customerName">Your name</label>
-            <input
-              id="customerName"
-              name="name"
-              placeholder="e.g. Anu Thomas"
-              required
-            />
-            <label for="customerPhone">Calling number</label>
-            <input
-              id="customerPhone"
-              name="phone"
-              type="tel"
-              inputmode="tel"
-              placeholder="e.g. 98765 43210"
-              required
-            />
-            <label for="customerAddress">Delivery address</label>
-            <textarea
-              id="customerAddress"
-              name="address"
-              rows="3"
-              placeholder="House name, street, area, landmark..."
-              required
-            ></textarea>
+          <form id="checkoutForm" novalidate>
+            <div class="form-field">
+              <label for="customerName">Your name</label>
+              <input
+                id="customerName"
+                name="name"
+                autocomplete="name"
+                enterkeyhint="next"
+                minlength="2"
+                maxlength="120"
+                placeholder="e.g. Anu Thomas"
+                data-error="customerNameError"
+                required
+              />
+              <p id="customerNameError" class="field-error" hidden>
+                <span role="img" aria-label="Error">⚠</span> Enter your full name (at least 2 characters).
+              </p>
+            </div>
+
+            <div class="form-field">
+              <label for="customerPhone">Mobile number</label>
+              <input
+                id="customerPhone"
+                name="phone"
+                type="tel"
+                inputmode="tel"
+                autocomplete="tel"
+                enterkeyhint="next"
+                minlength="10"
+                maxlength="20"
+                pattern="[+\d\s\-()]{10,20}"
+                placeholder="e.g. 98765 43210"
+                data-error="customerPhoneError"
+                required
+              />
+              <p id="customerPhoneError" class="field-error" hidden>
+                <span role="img" aria-label="Error">⚠</span> Enter a valid 10-digit mobile number.
+              </p>
+            </div>
+
+            <div class="form-field">
+              <label for="customerAddress">Delivery address</label>
+              <textarea
+                id="customerAddress"
+                name="address"
+                rows="3"
+                autocomplete="street-address"
+                minlength="5"
+                maxlength="500"
+                placeholder="House name, street, area, landmark..."
+                data-error="customerAddressError"
+                required
+              ></textarea>
+              <p id="customerAddressError" class="field-error" hidden>
+                <span role="img" aria-label="Error">⚠</span> Enter your complete delivery address (at least 5 characters).
+              </p>
+            </div>
 
             <div class="location-row">
               <button type="button" class="location-btn" id="locateBtn">
@@ -154,17 +195,57 @@
               Optional — share your location to help us find your delivery
               address easily.
             </p>
-            <button class="whatsapp-btn" type="submit">
-              <span>↗</span> Send order on WhatsApp
+
+            <div
+              id="checkoutFeedback"
+              class="checkout-feedback"
+              role="status"
+              aria-live="polite"
+              hidden
+            ></div>
+
+            <button class="whatsapp-btn" id="submitOrderBtn" type="submit">
+              <span>↗</span> Place order &amp; send on WhatsApp
             </button>
             <p class="secure-note">
-              No online payment or account needed. Confirm your order in chat.
+              No account or online payment needed. Saves your order and lets you
+              confirm on WhatsApp.
             </p>
           </form>
+
+          <div
+            id="orderConfirmation"
+            class="order-confirmation"
+            role="status"
+            aria-live="polite"
+            hidden
+          >
+            <div class="confirm-badge">✓ Order Confirmed</div>
+            <h4>Thank you! Your order has been saved.</h4>
+            <p class="confirm-meta">
+              Order ID: <code id="confirmOrderId"></code>
+            </p>
+            <p class="confirm-details" id="confirmOrderSummary"></p>
+            <a
+              id="confirmWhatsappLink"
+              class="whatsapp-btn confirm-whatsapp-link"
+              target="_blank"
+              rel="noopener"
+            >
+              <span>↗</span> Send order on WhatsApp
+            </a>
+            <button type="button" id="placeAnotherBtn" class="secondary-btn">
+              Place another order
+            </button>
+          </div>
         </aside>
       </section>
 
-      <section class="testimonials-section" id="reviews" aria-labelledby="reviews-heading">
+      <section
+        class="testimonials-section"
+        id="reviews"
+        aria-labelledby="reviews-heading"
+      >
         <div class="section-heading">
           <div>
             <span class="eyebrow">CUSTOMER REVIEWS</span>
@@ -173,7 +254,7 @@
           <p class="reviews-summary">
             <span class="rating-stars" aria-hidden="true">★★★★★</span>
             <span class="visually-hidden">Rated 4.9 out of 5 stars</span>
-            4.9 average from local households
+            4.9 average from Wayanad households
           </p>
         </div>
 
@@ -195,7 +276,7 @@
             <footer class="review-footer">
               <div>
                 <strong>Meera Nair</strong>
-                <small>Kochi · Lemon Floor Cleaner</small>
+                <small>Kalpetta, Wayanad · Lemon Floor Cleaner</small>
               </div>
               <span class="verified-badge">Verified order</span>
             </footer>
@@ -218,7 +299,10 @@
             <footer class="review-footer">
               <div>
                 <strong>Rahul Menon</strong>
-                <small>Thrissur · Cloth Wash &amp; Pine Disinfectant</small>
+                <small
+                  >Sulthan Bathery, Wayanad · Cloth Wash &amp; Pine
+                  Disinfectant</small
+                >
               </div>
               <span class="verified-badge">Verified order</span>
             </footer>
@@ -234,15 +318,15 @@
             </header>
             <blockquote class="review-quote">
               <p>
-                “Rose &amp; Aloe Hand Wash feels gentle even with frequent kitchen
-                use, and placing the order on WhatsApp with location pin was
-                effortless.”
+                “Rose &amp; Aloe Hand Wash feels gentle even with frequent
+                kitchen use, and placing the order on WhatsApp with location pin
+                was effortless.”
               </p>
             </blockquote>
             <footer class="review-footer">
               <div>
                 <strong>Anitha George</strong>
-                <small>Kottayam · Rose &amp; Aloe Hand Wash</small>
+                <small>Mananthavady, Wayanad · Rose &amp; Aloe Hand Wash</small>
               </div>
               <span class="verified-badge">Verified order</span>
             </footer>
@@ -250,7 +334,11 @@
         </div>
       </section>
 
-      <section class="faq-section accordion" id="faq" aria-labelledby="faq-heading">
+      <section
+        class="faq-section accordion"
+        id="faq"
+        aria-labelledby="faq-heading"
+      >
         <div class="section-heading">
           <div>
             <span class="eyebrow">QUESTIONS &amp; ANSWERS</span>
@@ -319,6 +407,83 @@
       </footer>
     </main>
     <div class="toast" id="toast" role="status"></div>
-    <script src="script.js"></script>
+
+    <dialog
+      id="locationDialog"
+      class="location-dialog"
+      closedby="any"
+      aria-labelledby="locationDialogTitle"
+    >
+      <div class="dialog-head">
+        <div>
+          <span class="eyebrow">DELIVERY PIN</span>
+          <h1 id="locationDialogTitle">Select your current location</h1>
+        </div>
+        <button
+          type="button"
+          class="dialog-close"
+          id="dialogCloseBtn"
+          aria-label="Close dialog"
+        >
+          ✕
+        </button>
+      </div>
+
+      <p class="dialog-desc">
+        You haven’t added your current GPS location yet. Detect your location
+        now so our delivery team can find your address easily.
+      </p>
+
+      <div class="form-field">
+        <label for="dialogAddressInput">Confirm delivery address</label>
+        <textarea
+          id="dialogAddressInput"
+          rows="2"
+          autocomplete="street-address"
+          minlength="5"
+          maxlength="500"
+          placeholder="House name, street, area, landmark..."
+        ></textarea>
+      </div>
+
+      <div class="location-row dialog-location-row">
+        <button
+          type="button"
+          class="location-btn"
+          id="dialogLocateBtn"
+          autofocus
+        >
+          <span>◎</span> Use my current location
+        </button>
+        <span class="location-status" id="dialogLocationStatus"
+          >Not added yet</span
+        >
+      </div>
+
+      <div class="map-wrap" id="dialogMapWrap" hidden>
+        <iframe
+          id="dialogMapFrame"
+          title="Detected delivery location preview"
+          loading="lazy"
+          referrerpolicy="no-referrer-when-downgrade"
+        ></iframe>
+      </div>
+
+      <div class="dialog-actions">
+        <button
+          type="button"
+          class="whatsapp-btn dialog-confirm-btn"
+          id="dialogConfirmOrderBtn"
+          disabled
+        >
+          <span>↗</span> Confirm location &amp; place order
+        </button>
+        <button type="button" class="secondary-btn" id="dialogSkipOrderBtn">
+          Skip location &amp; place order
+        </button>
+      </div>
+    </dialog>
+
+    <script type="module" src="script.js"></script>
   </body>
 </html>
