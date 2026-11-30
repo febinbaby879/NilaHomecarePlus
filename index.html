@@ -205,11 +205,10 @@
             ></div>
 
             <button class="whatsapp-btn" id="submitOrderBtn" type="submit">
-              <span>↗</span> Place order &amp; send on WhatsApp
+              <span>↗</span> Send order on WhatsApp
             </button>
             <p class="secure-note">
-              No account or online payment needed. Saves your order and lets you
-              confirm on WhatsApp.
+              No online payment or account needed. Confirm your order in chat.
             </p>
           </form>
 
@@ -220,8 +219,8 @@
             aria-live="polite"
             hidden
           >
-            <div class="confirm-badge">✓ Order Confirmed</div>
-            <h4>Thank you! Your order has been saved.</h4>
+            <div class="confirm-badge">✓ Sent to WhatsApp</div>
+            <h4>Thank you! Your order is ready.</h4>
             <p class="confirm-meta">
               Order ID: <code id="confirmOrderId"></code>
             </p>
@@ -232,7 +231,7 @@
               target="_blank"
               rel="noopener"
             >
-              <span>↗</span> Send order on WhatsApp
+              <span>↗</span> Open order on WhatsApp
             </a>
             <button type="button" id="placeAnotherBtn" class="secondary-btn">
               Place another order
@@ -476,10 +475,10 @@
           id="dialogConfirmOrderBtn"
           disabled
         >
-          <span>↗</span> Confirm location &amp; place order
+          <span>↗</span> Confirm location &amp; send on WhatsApp
         </button>
         <button type="button" class="secondary-btn" id="dialogSkipOrderBtn">
-          Skip location &amp; place order
+          Skip location &amp; send on WhatsApp
         </button>
       </div>
     </dialog>

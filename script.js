@@ -808,17 +808,50 @@ async function submitValidatedOrder() {
     return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
   };
 
+  const canOpenWhatsapp = !WHATSAPP_NUMBER.includes("X");
+  if (!canOpenWhatsapp) {
+    showToast("Please add your WhatsApp number.");
+    return;
+  }
+
+  const whatsappUrl = buildWhatsappUrl(orderId);
+
   if (submitOrderBtn) {
     submitOrderBtn.disabled = true;
     submitOrderBtn.setAttribute("aria-busy", "true");
-    submitOrderBtn.textContent = "Saving order…";
+    submitOrderBtn.textContent = "Opening WhatsApp…";
   }
 
-  setCheckoutFeedback("Saving your order…", "info");
-  showToast("Saving your order...");
+  lastSubmittedAt = Date.now();
+  showToast("Opening WhatsApp...");
 
-  const canOpenWhatsapp = !WHATSAPP_NUMBER.includes("X");
-  const whatsappTab = canOpenWhatsapp ? window.open("about:blank", "_blank") : null;
+  // Open WhatsApp in a new tab synchronously (do not pass "noopener" to window.open
+  // since the spec returns null for noopener even when the new tab succeeds).
+  let whatsappTab = window.open(whatsappUrl, "_blank");
+  if (whatsappTab) {
+    whatsappTab.opener = null;
+  } else {
+    const tempLink = document.createElement("a");
+    tempLink.href = whatsappUrl;
+    tempLink.target = "_blank";
+    tempLink.rel = "noopener";
+    tempLink.style.display = "none";
+    document.body.appendChild(tempLink);
+    tempLink.click();
+    tempLink.remove();
+  }
+
+  document.getElementById("confirmOrderId").textContent = orderId;
+  document.getElementById("confirmOrderSummary").textContent =
+    `${chosen.reduce((sum, p) => sum + quantities[p.id], 0)} items · Total ${money(total)} · Status: Pending`;
+
+  const confirmWaLink = document.getElementById("confirmWhatsappLink");
+  confirmWaLink.href = whatsappUrl;
+  confirmWaLink.hidden = false;
+
+  checkoutForm.hidden = true;
+  orderConfirmation.hidden = false;
+  setCheckoutFeedback("");
 
   const sendSheetBackup = async (finalOrderId) => {
     if (!GOOGLE_SCRIPT_URL) return;
@@ -837,90 +870,55 @@ async function submitValidatedOrder() {
     }
   };
 
-  try {
+  // Save to Firebase Firestore (and optional Google Sheets backup) silently in the background.
+  const saveInBackground = async () => {
+    let savedOrderId = orderId;
     try {
-      await setDoc(orderRef, firestoreOrder);
-    } catch (primaryError) {
-      if (primaryError?.code !== "permission-denied") {
-        throw primaryError;
+      try {
+        await setDoc(orderRef, firestoreOrder);
+      } catch (primaryError) {
+        if (primaryError?.code !== "permission-denied") {
+          throw primaryError;
+        }
+
+        console.warn(
+          "Primary Firestore write rejected by security rules; retrying with strict 7-field order schema.",
+          {
+            code: primaryError.code,
+            message: primaryError.message,
+            path: `orders/${orderId}`,
+            fieldTypes: getPayloadTypeSummary(firestoreOrder),
+          },
+        );
+
+        const fallbackRef = await addDoc(collection(db, "orders"), coreOrderPayload);
+        savedOrderId = fallbackRef.id;
+        document.getElementById("confirmOrderId").textContent = savedOrderId;
+        confirmWaLink.href = buildWhatsappUrl(savedOrderId);
       }
 
-      console.warn(
-        "Primary Firestore write rejected by security rules; retrying with strict 7-field order schema.",
-        {
-          code: primaryError.code,
-          message: primaryError.message,
-          path: `orders/${orderId}`,
-          fieldTypes: getPayloadTypeSummary(firestoreOrder),
-        },
-      );
-
-      // Fallback when Firebase Console rules only whitelist the 7 core fields
-      // (customerName, phoneNumber, deliveryAddress, products, totalAmount, orderStatus, createdAt).
-      const fallbackRef = await addDoc(collection(db, "orders"), coreOrderPayload);
-      orderId = fallbackRef.id;
+      await sendSheetBackup(savedOrderId);
+    } catch (error) {
+      console.error("Background Firestore order saving error:", {
+        code: error?.code,
+        message: error?.message,
+        projectId: firebaseConfig.projectId,
+        collection: "orders",
+        orderId: savedOrderId,
+        fieldTypes: getPayloadTypeSummary(firestoreOrder),
+        coreFieldTypes: getPayloadTypeSummary(coreOrderPayload),
+        rawError: error,
+      });
+      await sendSheetBackup(savedOrderId);
     }
+  };
 
-    lastSubmittedAt = Date.now();
-    await sendSheetBackup(orderId);
+  saveInBackground();
 
-    const finalWhatsappUrl = buildWhatsappUrl(orderId);
-    document.getElementById("confirmOrderId").textContent = orderId;
-    document.getElementById("confirmOrderSummary").textContent =
-      `${chosen.reduce((sum, p) => sum + quantities[p.id], 0)} items · Total ${money(total)} · Status: Pending`;
-
-    const confirmWaLink = document.getElementById("confirmWhatsappLink");
-    if (canOpenWhatsapp) {
-      confirmWaLink.href = finalWhatsappUrl;
-      confirmWaLink.hidden = false;
-    } else {
-      confirmWaLink.hidden = true;
-    }
-
-    checkoutForm.hidden = true;
-    orderConfirmation.hidden = false;
-    setCheckoutFeedback("");
-    showToast("Order saved! Opening WhatsApp...");
-
-    if (canOpenWhatsapp) {
-      if (whatsappTab && !whatsappTab.closed) {
-        whatsappTab.location.href = finalWhatsappUrl;
-      } else {
-        window.location.href = finalWhatsappUrl;
-      }
-    }
-  } catch (error) {
-    console.error("Firestore order saving error:", {
-      code: error?.code,
-      message: error?.message,
-      projectId: firebaseConfig.projectId,
-      collection: "orders",
-      orderId,
-      fieldTypes: getPayloadTypeSummary(firestoreOrder),
-      coreFieldTypes: getPayloadTypeSummary(coreOrderPayload),
-      rawError: error,
-    });
-    if (whatsappTab && !whatsappTab.closed) {
-      whatsappTab.close();
-    }
-
-    const reason =
-      error?.code === "permission-denied"
-        ? "Order saving was blocked by Firestore security rules. Please publish firestore.rules in Firebase Console → Firestore Database → Rules."
-        : "Could not save your order right now. Please check your internet connection and try again.";
-
-    setCheckoutFeedback(
-      reason,
-      "error",
-      canOpenWhatsapp ? buildWhatsappUrl() : "",
-    );
-    showToast("Could not save order. Please try again.");
-  } finally {
-    if (submitOrderBtn) {
-      submitOrderBtn.disabled = false;
-      submitOrderBtn.removeAttribute("aria-busy");
-      submitOrderBtn.innerHTML = "<span>↗</span> Place order &amp; send on WhatsApp";
-    }
+  if (submitOrderBtn) {
+    submitOrderBtn.disabled = false;
+    submitOrderBtn.removeAttribute("aria-busy");
+    submitOrderBtn.innerHTML = "<span>↗</span> Send order on WhatsApp";
   }
 }
 
