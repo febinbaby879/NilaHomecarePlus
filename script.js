@@ -13,6 +13,7 @@ import {
   doc,
   addDoc,
   setDoc,
+  getDocs,
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
@@ -52,7 +53,7 @@ const WHATSAPP_NUMBER = "919539040769";
 const GOOGLE_SCRIPT_URL =
   "https://script.google.com/macros/s/AKfycbyWv4S6XZK25P4sC7o6qI6QqNKmwU_nis12G-rMTGcXi8J-tOdKJ_wPvPYpI5kCTowQ/exec";
 
-const products = [
+const fallbackProducts = [
   {
     id: "handwash",
     name: "Rose & Aloe Hand Wash",
@@ -102,7 +103,6 @@ const products = [
     images: [
       "assets/Modern Toilet Cleaner Product Poster.png",
       "assets/Modern Phenyl_ Powerful Cleaning.png",
-      "assets/Modern Phenyl_ Powerful Cleaning.png",
     ],
   },
   {
@@ -118,57 +118,311 @@ const products = [
     ],
   },
 ];
-const quantities = Object.fromEntries(products.map((p) => [p.id, 0]));
+
+const PLACEHOLDER_PRODUCT_IMAGE =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'%3E%3Crect width='400' height='300' fill='%23edf5e9'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%234f9b68' font-family='sans-serif' font-size='18'%3ENila Homeware Plus%3C/text%3E%3C/svg%3E";
+
+const CATEGORY_LABELS = {
+  all: "All products",
+  wash: "Washing",
+  surface: "Surface care",
+  bathroom: "Bathroom",
+};
+
+let products = [];
+let quantities = {};
+let selectedProducts = {};
 let selectedCoords = null;
-const money = (n) => "₹" + n.toFixed(2);
+const money = (n) => "₹" + Number(n).toFixed(2);
 const grid = document.getElementById("productGrid");
 const orderLines = document.getElementById("orderLines");
-// Track selected products separately from their quantities.
-const selectedProducts = Object.fromEntries(products.map((p) => [p.id, false]));
+const filtersContainer = document.getElementById("filters");
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function extractProductImages(data) {
+  const candidates = [];
+  if (Array.isArray(data.images)) {
+    data.images.forEach((item) => {
+      if (typeof item === "string" && item.trim()) candidates.push(item.trim());
+      else if (item && typeof item.url === "string" && item.url.trim()) {
+        candidates.push(item.url.trim());
+      }
+    });
+  }
+  if (Array.isArray(data.imageUrls)) {
+    data.imageUrls.forEach((u) => {
+      if (typeof u === "string" && u.trim()) candidates.push(u.trim());
+    });
+  }
+  if (typeof data.imageUrl === "string" && data.imageUrl.trim()) {
+    candidates.push(data.imageUrl.trim());
+  }
+  if (typeof data.image === "string" && data.image.trim()) {
+    candidates.push(data.image.trim());
+  }
+
+  const unique = [...new Set(candidates)];
+  return unique.length ? unique : [PLACEHOLDER_PRODUCT_IMAGE];
+}
+
+function normalizeFirestoreProduct(docSnap) {
+  const data = docSnap.data() || {};
+  if (data.active === false || data.inStock === false) return null;
+
+  const price = Number(data.price);
+  if (!Number.isFinite(price) || price <= 0) return null;
+
+  const category = String(data.category || "home")
+    .trim()
+    .toLowerCase();
+  const tag = String(data.tag || data.category || "HOME CARE")
+    .trim()
+    .toUpperCase();
+
+  return {
+    id: String(data.id || docSnap.id),
+    name: String(data.name || "Home Care Essential").trim(),
+    category,
+    tag,
+    price,
+    desc: String(data.description ?? data.desc ?? "").trim(),
+    images: extractProductImages(data),
+    sortOrder: Number.isFinite(Number(data.sortOrder ?? data.order))
+      ? Number(data.sortOrder ?? data.order)
+      : Number.MAX_SAFE_INTEGER,
+  };
+}
+
+function formatCategoryLabel(category) {
+  if (CATEGORY_LABELS[category]) return CATEGORY_LABELS[category];
+  return category.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function renderCategoryFilters() {
+  if (!filtersContainer) return;
+  const activeBefore =
+    filtersContainer.querySelector(".filter.active")?.dataset.filter || "all";
+  const categories = ["all", ...new Set(products.map((p) => p.category).filter(Boolean))];
+  const nextActive = categories.includes(activeBefore) ? activeBefore : "all";
+
+  filtersContainer.innerHTML = categories
+    .map(
+      (cat) =>
+        `<button type="button" class="filter${cat === nextActive ? " active" : ""}" data-filter="${escapeHtml(cat)}">${escapeHtml(formatCategoryLabel(cat))}</button>`,
+    )
+    .join("");
+}
+
+function wireProductCarousel(card, p) {
+  const track = card.querySelector(".product-gallery-track");
+  if (!track || p.images.length <= 1) return;
+
+  const dots = [...card.querySelectorAll(".image-dots button")];
+  const statusEl = card.querySelector(".carousel-status");
+  const prevBtn = card.querySelector('[data-carousel-dir="-1"]');
+  const nextBtn = card.querySelector('[data-carousel-dir="1"]');
+
+  let rafId = 0;
+  let settleTimer = 0;
+  let pendingIndex = null;
+  let lastSettledIndex = 0;
+  let activeIndex = 0;
+  let pointerStartX = 0;
+  let pointerStartY = 0;
+
+  const setActiveDot = (index) => {
+    if (index === activeIndex) return;
+    activeIndex = index;
+    dots.forEach((dot, i) => {
+      const isCurrent = i === index;
+      dot.classList.toggle("active", isCurrent);
+      dot.setAttribute("aria-current", isCurrent ? "true" : "false");
+    });
+  };
+
+  const getNearestIndex = () => {
+    const slideWidth = track.clientWidth || 1;
+    return Math.max(
+      0,
+      Math.min(p.images.length - 1, Math.round(track.scrollLeft / slideWidth)),
+    );
+  };
+
+  const scrollToSlide = (targetIndex) => {
+    const count = p.images.length;
+    const normalized = ((targetIndex % count) + count) % count;
+    pendingIndex = normalized;
+    setActiveDot(normalized);
+
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    track.scrollTo({
+      left: normalized * track.clientWidth,
+      behavior: reducedMotion ? "auto" : "smooth",
+    });
+  };
+
+  const handleSettle = () => {
+    const settled = pendingIndex !== null ? pendingIndex : getNearestIndex();
+    pendingIndex = null;
+    setActiveDot(settled);
+    if (settled !== lastSettledIndex) {
+      lastSettledIndex = settled;
+      if (statusEl) {
+        statusEl.textContent = `Image ${settled + 1} of ${p.images.length}`;
+      }
+    }
+  };
+
+  track.addEventListener("pointerdown", (e) => {
+    pointerStartX = e.clientX;
+    pointerStartY = e.clientY;
+  });
+
+  track.addEventListener("pointerup", (e) => {
+    if (
+      Math.abs(e.clientX - pointerStartX) > 8 ||
+      Math.abs(e.clientY - pointerStartY) > 8
+    ) {
+      card.dataset.suppressClick = "1";
+      setTimeout(() => delete card.dataset.suppressClick, 120);
+    }
+  });
+
+  track.addEventListener(
+    "scroll",
+    () => {
+      if (pendingIndex !== null) return;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        setActiveDot(getNearestIndex());
+      });
+    },
+    { passive: true },
+  );
+
+  if ("onscrollend" in window) {
+    track.addEventListener("scrollend", handleSettle);
+  } else {
+    track.addEventListener(
+      "scroll",
+      () => {
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(handleSettle, 140);
+      },
+      { passive: true },
+    );
+  }
+
+  prevBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const base = pendingIndex !== null ? pendingIndex : getNearestIndex();
+    scrollToSlide(base - 1);
+  });
+
+  nextBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const base = pendingIndex !== null ? pendingIndex : getNearestIndex();
+    scrollToSlide(base + 1);
+  });
+
+  dots.forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      scrollToSlide(Number(btn.dataset.image));
+    });
+  });
+}
+
 function buildProductCard(p) {
   const card = document.createElement("article");
   card.className = "product-card";
   card.dataset.id = p.id;
   card.dataset.category = p.category;
 
+  const hasMultipleImages = p.images.length > 1;
+  const safeName = escapeHtml(p.name);
+  const safeTag = escapeHtml(p.tag);
+  const safeDesc = escapeHtml(p.desc);
+  const safeId = escapeHtml(p.id);
+
   card.innerHTML = `
-    <div class="product-image">
-      <span class="category-pill">${p.tag}</span>
+    <div class="product-image"${hasMultipleImages ? ` role="region" aria-roledescription="carousel" aria-label="${safeName} images"` : ""}>
+      <span class="category-pill">${safeTag}</span>
 
-      <img id="image-${p.id}"
-        src="${p.images[0]}"
-        alt="${p.name}" />
+      ${
+        hasMultipleImages
+          ? `<div class="carousel-controls">
+              <button type="button" class="carousel-btn prev" data-carousel-dir="-1" aria-label="Previous ${safeName} image">‹</button>
+              <button type="button" class="carousel-btn next" data-carousel-dir="1" aria-label="Next ${safeName} image">›</button>
+            </div>`
+          : ""
+      }
 
-      <div class="image-dots">
+      <div class="product-gallery-track" tabindex="0" role="group" aria-label="${safeName} gallery">
         ${p.images
           .map(
-            (_, i) => `
-          <button type="button"
-            class="${i === 0 ? "active" : ""}"
-            aria-label="View ${p.name} image ${i + 1}"
-            data-image="${i}">
-          </button>
+            (imgSrc, i) => `
+          <div class="product-slide" role="group" aria-roledescription="slide" aria-label="${i + 1} of ${p.images.length}">
+            <img
+              src="${escapeHtml(imgSrc)}"
+              alt="${safeName}${hasMultipleImages ? ` view ${i + 1}` : ""}"
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
         `,
           )
           .join("")}
       </div>
+
+      ${hasMultipleImages ? `<p class="visually-hidden carousel-status" role="status" aria-live="polite"></p>` : ""}
+
+      ${
+        hasMultipleImages
+          ? `<div class="image-dots" aria-label="Choose product image">
+              ${p.images
+                .map(
+                  (_, i) => `
+                <button type="button"
+                  class="${i === 0 ? "active" : ""}"
+                  aria-current="${i === 0 ? "true" : "false"}"
+                  aria-label="View ${safeName} image ${i + 1}"
+                  data-image="${i}">
+                </button>
+              `,
+                )
+                .join("")}
+            </div>`
+          : ""
+      }
     </div>
 
     <div class="product-info">
       <div class="product-title-row">
-        <h3>${p.name}</h3>
+        <h3>${safeName}</h3>
         <span class="price">${money(p.price)}</span>
       </div>
 
-      <p class="product-desc">${p.desc}</p>
+      <p class="product-desc">${safeDesc}</p>
 
       <div class="product-bottom" hidden>
         <span class="qty-label">QUANTITY</span>
 
         <div class="qty-control">
-          <button type="button" data-change="-1" aria-label="Decrease ${p.name} quantity">−</button>
-          <span id="qty-${p.id}">0</span>
-          <button type="button" class="plus" data-change="1" aria-label="Increase ${p.name} quantity">+</button>
+          <button type="button" data-change="-1" aria-label="Decrease ${safeName} quantity">−</button>
+          <span id="qty-${safeId}">0</span>
+          <button type="button" class="plus" data-change="1" aria-label="Increase ${safeName} quantity">+</button>
         </div>
       </div>
 
@@ -178,9 +432,17 @@ function buildProductCard(p) {
     </div>
   `;
 
-  // Clicking the entire card selects or deselects it without rebuilding the grid.
+  // Clicking the card selects or deselects it without interfering with swipes or buttons.
   card.addEventListener("click", (e) => {
-    if (e.target.closest(".qty-control") || e.target.closest(".image-dots")) {
+    if (card.dataset.suppressClick === "1") {
+      delete card.dataset.suppressClick;
+      return;
+    }
+    if (
+      e.target.closest(".qty-control") ||
+      e.target.closest(".image-dots") ||
+      e.target.closest(".carousel-controls")
+    ) {
       return;
     }
 
@@ -199,25 +461,13 @@ function buildProductCard(p) {
     });
   });
 
-  // Image gallery.
-  card.querySelectorAll(".image-dots button").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-
-      const index = Number(btn.dataset.image);
-      document.getElementById(`image-${p.id}`).src = p.images[index];
-
-      card.querySelectorAll(".image-dots button").forEach((b, i) => {
-        b.classList.toggle("active", i === index);
-      });
-    });
-  });
+  wireProductCarousel(card, p);
 
   return card;
 }
 
 function updateProductCard(id) {
-  const card = grid.querySelector(`.product-card[data-id="${id}"]`);
+  const card = grid.querySelector(`.product-card[data-id="${CSS.escape(id)}"]`);
   if (!card) return;
 
   const isSelected = Boolean(selectedProducts[id]);
@@ -225,14 +475,18 @@ function updateProductCard(id) {
 
   const bottom = card.querySelector(".product-bottom");
   const hint = card.querySelector(".select-hint");
-  const qtyEl = card.querySelector(`#qty-${id}`);
+  const qtyEl = card.querySelector(`#qty-${CSS.escape(id)}`);
 
   if (bottom) bottom.hidden = !isSelected;
   if (hint) hint.hidden = isSelected;
   if (qtyEl) qtyEl.textContent = quantities[id];
 }
 
-function renderProducts(filter = "all") {
+function renderProducts(filter = "all", rebuild = false) {
+  if (rebuild) {
+    grid.innerHTML = "";
+  }
+
   if (!grid.children.length) {
     const fragment = document.createDocumentFragment();
     products.forEach((p) => {
@@ -242,11 +496,39 @@ function renderProducts(filter = "all") {
   }
 
   products.forEach((p) => {
-    const card = grid.querySelector(`.product-card[data-id="${p.id}"]`);
+    const card = grid.querySelector(`.product-card[data-id="${CSS.escape(p.id)}"]`);
     if (!card) return;
     card.hidden = !(filter === "all" || p.category === filter);
     updateProductCard(p.id);
   });
+}
+
+async function loadProducts() {
+  grid.innerHTML =
+    '<div class="products-loading" role="status">Loading fresh essentials…</div>';
+
+  let loaded = [];
+  try {
+    const snapshot = await getDocs(collection(db, "products"));
+    loaded = snapshot.docs
+      .map(normalizeFirestoreProduct)
+      .filter(Boolean)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  } catch (error) {
+    console.warn("Could not load products from Firestore, using fallback catalog:", error);
+  }
+
+  products = loaded.length ? loaded : [...fallbackProducts];
+  quantities = Object.fromEntries(products.map((p) => [p.id, quantities[p.id] || 0]));
+  selectedProducts = Object.fromEntries(
+    products.map((p) => [p.id, quantities[p.id] > 0]),
+  );
+
+  renderCategoryFilters();
+  const activeFilter =
+    filtersContainer?.querySelector(".filter.active")?.dataset.filter || "all";
+  renderProducts(activeFilter, true);
+  renderOrder();
 }
 
 function changeQty(id, delta) {
@@ -332,20 +614,96 @@ document.getElementById("filters").addEventListener("click", (e) => {
 function setLocation(lat, lng) {
   selectedCoords = { lat, lng };
   const embedUrl = `https://maps.google.com/maps?q=${lat},${lng}&z=16&output=embed`;
+  const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+
   document.getElementById("locationStatus").textContent = "Location added ✓";
+  document.getElementById("locateBtn").innerHTML =
+    "<span>◎</span> Change location";
   document.getElementById("mapWrap").hidden = false;
   document.getElementById("mapFrame").src = embedUrl;
-  document.getElementById("openMap").href =
-    `https://www.google.com/maps?q=${lat},${lng}`;
+  document.getElementById("openMap").href = mapsUrl;
 
   const dialogStatus = document.getElementById("dialogLocationStatus");
+  const dialogLocate = document.getElementById("dialogLocateBtn");
   const dialogMapWrap = document.getElementById("dialogMapWrap");
   const dialogMapFrame = document.getElementById("dialogMapFrame");
+  const dialogOpenMap = document.getElementById("dialogOpenMap");
   const dialogConfirmBtn = document.getElementById("dialogConfirmOrderBtn");
   if (dialogStatus) dialogStatus.textContent = "Location added ✓";
+  if (dialogLocate) {
+    dialogLocate.innerHTML = "<span>◎</span> Re-detect current location";
+  }
   if (dialogMapWrap) dialogMapWrap.hidden = false;
   if (dialogMapFrame) dialogMapFrame.src = embedUrl;
+  if (dialogOpenMap) dialogOpenMap.href = mapsUrl;
   if (dialogConfirmBtn) dialogConfirmBtn.disabled = false;
+}
+
+function clearLocationState() {
+  selectedCoords = null;
+  document.getElementById("mapWrap").hidden = true;
+  document.getElementById("locationStatus").textContent = "Not added yet";
+  document.getElementById("locateBtn").innerHTML =
+    "<span>◎</span> Use my current location";
+  document.getElementById("mapFrame").src = "";
+
+  const dialogStatus = document.getElementById("dialogLocationStatus");
+  const dialogLocate = document.getElementById("dialogLocateBtn");
+  const dialogMapWrap = document.getElementById("dialogMapWrap");
+  const dialogMapFrame = document.getElementById("dialogMapFrame");
+  const dialogOpenMap = document.getElementById("dialogOpenMap");
+  const dialogConfirmBtn = document.getElementById("dialogConfirmOrderBtn");
+  if (dialogStatus) dialogStatus.textContent = "Not added yet";
+  if (dialogLocate) {
+    dialogLocate.innerHTML = "<span>◎</span> Use my current location";
+  }
+  if (dialogMapWrap) dialogMapWrap.hidden = true;
+  if (dialogMapFrame) dialogMapFrame.src = "";
+  if (dialogOpenMap) dialogOpenMap.removeAttribute("href");
+  if (dialogConfirmBtn) dialogConfirmBtn.disabled = true;
+}
+
+function parseLocationInput(raw) {
+  const value = String(raw || "").trim();
+  if (!value) {
+    return { error: "Paste a Google Maps link or latitude, longitude." };
+  }
+  if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(value)) {
+    return {
+      error:
+        "Please open that short link in your browser and paste the full Google Maps URL or coordinates (e.g. 11.6854, 76.1320).",
+    };
+  }
+
+  const patterns = [
+    /[?&](?:q|query|ll)=(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/i,
+    /@(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/,
+    /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/,
+    /^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/,
+  ];
+
+  for (const pattern of patterns) {
+    const match = value.match(pattern);
+    if (match) {
+      const lat = Number(match[1]);
+      const lng = Number(match[2]);
+      if (
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180
+      ) {
+        return { lat, lng };
+      }
+    }
+  }
+
+  return {
+    error:
+      "Could not read coordinates. Paste a Google Maps link or enter latitude, longitude (e.g. 11.6854, 76.1320).",
+  };
 }
 
 function requestCurrentLocation(statusEl, onSuccess) {
@@ -369,23 +727,19 @@ function requestCurrentLocation(statusEl, onSuccess) {
 }
 
 document.getElementById("locateBtn").addEventListener("click", () => {
-  requestCurrentLocation(document.getElementById("locationStatus"));
+  if (selectedCoords) {
+    openLocationDialog("edit");
+  } else {
+    requestCurrentLocation(document.getElementById("locationStatus"));
+  }
+});
+
+document.getElementById("changeLocationBtn")?.addEventListener("click", () => {
+  openLocationDialog("edit");
 });
 
 document.getElementById("clearLocation").addEventListener("click", () => {
-  selectedCoords = null;
-  document.getElementById("mapWrap").hidden = true;
-  document.getElementById("locationStatus").textContent = "Not added yet";
-  document.getElementById("mapFrame").src = "";
-
-  const dialogStatus = document.getElementById("dialogLocationStatus");
-  const dialogMapWrap = document.getElementById("dialogMapWrap");
-  const dialogMapFrame = document.getElementById("dialogMapFrame");
-  const dialogConfirmBtn = document.getElementById("dialogConfirmOrderBtn");
-  if (dialogStatus) dialogStatus.textContent = "Not added yet";
-  if (dialogMapWrap) dialogMapWrap.hidden = true;
-  if (dialogMapFrame) dialogMapFrame.src = "";
-  if (dialogConfirmBtn) dialogConfirmBtn.disabled = true;
+  clearLocationState();
 });
 function showToast(message) {
   const toast = document.getElementById("toast");
@@ -399,14 +753,67 @@ const checkoutFeedback = document.getElementById("checkoutFeedback");
 const orderConfirmation = document.getElementById("orderConfirmation");
 const submitOrderBtn = document.getElementById("submitOrderBtn");
 const locationDialog = document.getElementById("locationDialog");
+const locationDialogTitle = document.getElementById("locationDialogTitle");
+const locationDialogDesc = document.getElementById("locationDialogDesc");
 const dialogAddressInput = document.getElementById("dialogAddressInput");
 const dialogLocateBtn = document.getElementById("dialogLocateBtn");
 const dialogLocationStatus = document.getElementById("dialogLocationStatus");
 const dialogConfirmOrderBtn = document.getElementById("dialogConfirmOrderBtn");
 const dialogSkipOrderBtn = document.getElementById("dialogSkipOrderBtn");
 const dialogCloseBtn = document.getElementById("dialogCloseBtn");
+const manualLocationDetails = document.getElementById("manualLocationDetails");
+const manualLocationInput = document.getElementById("manualLocationInput");
+const applyManualLocationBtn = document.getElementById("applyManualLocationBtn");
+const manualLocationError = document.getElementById("manualLocationError");
+const dialogClearLocationBtn = document.getElementById("dialogClearLocationBtn");
 
 let lastSubmittedAt = 0;
+let locationDialogMode = "submit";
+
+function openLocationDialog(mode = "submit") {
+  if (!locationDialog) return;
+  locationDialogMode = mode;
+
+  const isEdit = mode === "edit";
+  if (locationDialogTitle) {
+    locationDialogTitle.textContent = isEdit
+      ? "Change delivery location"
+      : "Select your current location";
+  }
+  if (locationDialogDesc) {
+    locationDialogDesc.textContent = isEdit
+      ? "Re-detect your GPS pin, paste a Google Maps link or coordinates, or refine your delivery address."
+      : "You haven’t added your current GPS location yet. Detect your location now or enter a Google Maps link so our delivery team can find your address easily.";
+  }
+  if (dialogConfirmOrderBtn) {
+    dialogConfirmOrderBtn.innerHTML = isEdit
+      ? "<span>✓</span> Save location"
+      : "<span>↗</span> Confirm location &amp; send on WhatsApp";
+    dialogConfirmOrderBtn.disabled = !selectedCoords;
+  }
+  if (dialogSkipOrderBtn) {
+    dialogSkipOrderBtn.textContent = isEdit
+      ? "Cancel"
+      : "Skip location & send on WhatsApp";
+  }
+
+  if (dialogAddressInput) {
+    dialogAddressInput.value = document
+      .getElementById("customerAddress")
+      .value.trim();
+  }
+  if (manualLocationError) manualLocationError.hidden = true;
+  if (manualLocationInput) manualLocationInput.value = "";
+  if (manualLocationDetails) manualLocationDetails.open = false;
+
+  if (selectedCoords) {
+    setLocation(selectedCoords.lat, selectedCoords.lng);
+  } else {
+    clearLocationState();
+  }
+
+  locationDialog.showModal();
+}
 
 if (locationDialog) {
   locationDialog.addEventListener("close", () => {
@@ -447,33 +854,71 @@ dialogLocateBtn?.addEventListener("click", () => {
   });
 });
 
-function syncDialogAddressAndSubmit() {
+dialogClearLocationBtn?.addEventListener("click", () => {
+  clearLocationState();
+  showToast("Location removed.");
+});
+
+function handleApplyManualLocation() {
+  if (!manualLocationInput) return;
+  const parsed = parseLocationInput(manualLocationInput.value);
+  if (parsed.error) {
+    if (manualLocationError) {
+      setFieldErrorText(manualLocationError, parsed.error);
+      manualLocationError.hidden = false;
+    }
+    manualLocationInput.focus();
+    return;
+  }
+
+  if (manualLocationError) manualLocationError.hidden = true;
+  setLocation(parsed.lat, parsed.lng);
+  showToast("Location updated ✓");
+  dialogConfirmOrderBtn?.focus();
+}
+
+applyManualLocationBtn?.addEventListener("click", handleApplyManualLocation);
+manualLocationInput?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    handleApplyManualLocation();
+  }
+});
+
+function syncDialogAddressAndProceed(shouldSubmitOrder) {
   const addressInput = document.getElementById("customerAddress");
   if (dialogAddressInput && addressInput) {
     const edited = dialogAddressInput.value.trim();
     if (edited) {
       addressInput.value = edited;
+      syncFieldValidity(addressInput, false);
     }
   }
-  if (!syncFieldValidity(addressInput, true)) {
+  if (shouldSubmitOrder && !syncFieldValidity(addressInput, true)) {
     dialogAddressInput?.focus();
     showToast("Please enter a valid delivery address (at least 5 characters).");
     return;
   }
   locationDialog?.close("confirm");
-  submitValidatedOrder();
+  if (shouldSubmitOrder) {
+    submitValidatedOrder();
+  }
 }
 
 dialogConfirmOrderBtn?.addEventListener("click", () => {
   if (!selectedCoords) {
-    showToast("Tap 'Use my current location' first.");
+    showToast("Select or enter a location first.");
     return;
   }
-  syncDialogAddressAndSubmit();
+  syncDialogAddressAndProceed(locationDialogMode === "submit");
 });
 
 dialogSkipOrderBtn?.addEventListener("click", () => {
-  syncDialogAddressAndSubmit();
+  if (locationDialogMode === "edit") {
+    locationDialog?.close("cancel");
+    return;
+  }
+  syncDialogAddressAndProceed(true);
 });
 
 function setCheckoutFeedback(message = "", type = "info", whatsappFallbackUrl = "") {
@@ -610,10 +1055,7 @@ document.getElementById("placeAnotherBtn").addEventListener("click", () => {
     }
   });
 
-  selectedCoords = null;
-  document.getElementById("mapWrap").hidden = true;
-  document.getElementById("locationStatus").textContent = "Not added yet";
-  document.getElementById("mapFrame").src = "";
+  clearLocationState();
 
   setCheckoutFeedback("");
   orderConfirmation.hidden = true;
@@ -929,19 +1371,7 @@ checkoutForm.addEventListener("submit", (e) => {
   if (!validateCheckoutInputs()) return;
 
   if (!selectedCoords && locationDialog) {
-    if (dialogAddressInput) {
-      dialogAddressInput.value = document
-        .getElementById("customerAddress")
-        .value.trim();
-    }
-    if (dialogLocationStatus) {
-      dialogLocationStatus.textContent = "Not added yet";
-    }
-    const dialogMapWrap = document.getElementById("dialogMapWrap");
-    if (dialogMapWrap) dialogMapWrap.hidden = true;
-    if (dialogConfirmOrderBtn) dialogConfirmOrderBtn.disabled = true;
-
-    locationDialog.showModal();
+    openLocationDialog("submit");
     return;
   }
 
@@ -949,5 +1379,5 @@ checkoutForm.addEventListener("submit", (e) => {
 });
 
 document.getElementById("year").textContent = new Date().getFullYear();
-renderProducts();
 renderOrder();
+loadProducts();

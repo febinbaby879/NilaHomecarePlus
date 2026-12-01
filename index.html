@@ -186,9 +186,15 @@
               <div class="map-actions">
                 <a id="openMap" target="_blank" rel="noopener"
                   >Open in Google Maps ↗</a
-                ><button type="button" id="clearLocation">
-                  Remove location
-                </button>
+                >
+                <div class="map-action-btns">
+                  <button type="button" id="changeLocationBtn">
+                    Change location
+                  </button>
+                  <button type="button" id="clearLocation">
+                    Remove location
+                  </button>
+                </div>
               </div>
             </div>
             <p class="location-help">
@@ -428,9 +434,10 @@
         </button>
       </div>
 
-      <p class="dialog-desc">
+      <p class="dialog-desc" id="locationDialogDesc">
         You haven’t added your current GPS location yet. Detect your location
-        now so our delivery team can find your address easily.
+        now or enter a Google Maps link so our delivery team can find your
+        address easily.
       </p>
 
       <div class="form-field">
@@ -459,6 +466,30 @@
         >
       </div>
 
+      <details class="manual-location-details" id="manualLocationDetails">
+        <summary>Or enter Google Maps link / coordinates</summary>
+        <div class="manual-location-body">
+          <label for="manualLocationInput" class="visually-hidden"
+            >Google Maps link or latitude, longitude</label
+          >
+          <div class="manual-location-row">
+            <input
+              id="manualLocationInput"
+              type="text"
+              placeholder="Paste Google Maps link or 11.6854, 76.1320"
+            />
+            <button
+              type="button"
+              id="applyManualLocationBtn"
+              class="manual-apply-btn"
+            >
+              Apply
+            </button>
+          </div>
+          <p id="manualLocationError" class="field-error" hidden></p>
+        </div>
+      </details>
+
       <div class="map-wrap" id="dialogMapWrap" hidden>
         <iframe
           id="dialogMapFrame"
@@ -466,6 +497,14 @@
           loading="lazy"
           referrerpolicy="no-referrer-when-downgrade"
         ></iframe>
+        <div class="map-actions">
+          <a id="dialogOpenMap" target="_blank" rel="noopener"
+            >Open in Google Maps ↗</a
+          >
+          <button type="button" id="dialogClearLocationBtn">
+            Remove location
+          </button>
+        </div>
       </div>
 
       <div class="dialog-actions">
