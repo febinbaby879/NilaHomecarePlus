@@ -697,6 +697,60 @@ function renderProducts(filter = "all", rebuild = false) {
   });
 
   observeProductCardViews();
+  observeScrollReveals();
+}
+
+let scrollRevealObserver = null;
+
+function observeScrollReveals() {
+  if (
+    typeof window === "undefined" ||
+    typeof document === "undefined" ||
+    typeof document.querySelectorAll !== "function"
+  ) {
+    return;
+  }
+
+  const supportsScrollDriven =
+    typeof CSS !== "undefined" &&
+    typeof CSS.supports === "function" &&
+    CSS.supports("(animation-timeline: view()) and (animation-range: entry)");
+  const prefersMotion = window.matchMedia?.(
+    "(prefers-reduced-motion: no-preference)",
+  )?.matches;
+
+  if (
+    supportsScrollDriven ||
+    !prefersMotion ||
+    !("IntersectionObserver" in window)
+  ) {
+    return;
+  }
+
+  document.documentElement?.classList?.add("has-scroll-reveal");
+
+  if (!scrollRevealObserver) {
+    scrollRevealObserver = new window.IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          entry.target.classList.add("is-revealed");
+          scrollRevealObserver.unobserve(entry.target);
+        });
+      },
+      { threshold: 0.12 },
+    );
+  }
+
+  document
+    .querySelectorAll(
+      ".section-heading, .product-card, .step-card, .info-panel, .faq-item, .site-footer",
+    )
+    .forEach((el) => {
+      if (el.hidden || el.classList.contains("is-revealed")) return;
+      el.setAttribute("data-reveal", "");
+      scrollRevealObserver.observe(el);
+    });
 }
 
 async function loadProducts() {
@@ -1599,5 +1653,6 @@ checkoutForm.addEventListener("submit", (e) => {
 });
 
 document.getElementById("year").textContent = new Date().getFullYear();
+observeScrollReveals();
 renderOrder();
 loadProducts();
