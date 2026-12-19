@@ -159,6 +159,149 @@ const grid = document.getElementById("productGrid");
 const orderLines = document.getElementById("orderLines");
 const filtersContainer = document.getElementById("filters");
 
+// Meta Pixel ecommerce tracking helpers (deduplicated per visit / order session).
+// Purchase is intentionally NOT auto-fired when WhatsApp opens; only fire after a confirmed purchase.
+const META_CURRENCY = "INR";
+const viewedProductIds = new Set();
+const addedToCartProductIds = new Set();
+const trackedLeadOrderIds = new Set();
+let checkoutInitiated = false;
+let productViewObserver = null;
+
+function getChosenProducts() {
+  return products.filter((p) => quantities[p.id] > 0);
+}
+
+function trackMetaEvent(eventName, params = {}, eventId = "") {
+  if (typeof window === "undefined" || typeof window.fbq !== "function") {
+    return false;
+  }
+  try {
+    if (eventId) {
+      window.fbq("track", eventName, params, { eventID: eventId });
+    } else {
+      window.fbq("track", eventName, params);
+    }
+    return true;
+  } catch (err) {
+    console.warn(`Meta Pixel ${eventName} tracking skipped:`, err);
+    return false;
+  }
+}
+
+function trackViewContent(p) {
+  if (!p || !p.id || viewedProductIds.has(p.id)) return false;
+  viewedProductIds.add(p.id);
+  return trackMetaEvent("ViewContent", {
+    content_ids: [String(p.id)],
+    content_name: String(p.name),
+    content_category: formatCategoryLabel(p.category),
+    content_type: "product",
+    value: Number(p.price),
+    currency: META_CURRENCY,
+  });
+}
+
+function trackAddToCart(p, qty = 1) {
+  if (!p || !p.id || addedToCartProductIds.has(p.id)) return false;
+  addedToCartProductIds.add(p.id);
+  const unitPrice = Number(p.price);
+  return trackMetaEvent("AddToCart", {
+    content_ids: [String(p.id)],
+    content_name: String(p.name),
+    content_category: formatCategoryLabel(p.category),
+    content_type: "product",
+    contents: [
+      {
+        id: String(p.id),
+        quantity: qty,
+        item_price: unitPrice,
+      },
+    ],
+    value: Number((unitPrice * qty).toFixed(2)),
+    currency: META_CURRENCY,
+  });
+}
+
+function trackInitiateCheckout() {
+  if (checkoutInitiated) return false;
+  const chosen = getChosenProducts();
+  if (!chosen.length) return false;
+
+  checkoutInitiated = true;
+  const contents = chosen.map((p) => ({
+    id: String(p.id),
+    quantity: Number.parseInt(quantities[p.id], 10),
+    item_price: Number(p.price),
+  }));
+  const total = Number(
+    contents
+      .reduce((sum, item) => sum + item.item_price * item.quantity, 0)
+      .toFixed(2),
+  );
+  const numItems = contents.reduce((sum, item) => sum + item.quantity, 0);
+
+  return trackMetaEvent("InitiateCheckout", {
+    content_ids: contents.map((item) => item.id),
+    contents,
+    num_items: numItems,
+    value: total,
+    currency: META_CURRENCY,
+  });
+}
+
+function trackLead(orderId, orderItems, total) {
+  if (!orderId || trackedLeadOrderIds.has(orderId)) return false;
+  trackedLeadOrderIds.add(orderId);
+  return trackMetaEvent(
+    "Lead",
+    {
+      content_ids: orderItems.map((item) => item.id),
+      content_name: orderItems.map((item) => item.name).join(", "),
+      contents: orderItems.map((item) => ({
+        id: item.id,
+        quantity: item.quantity,
+        item_price: item.price,
+      })),
+      num_items: orderItems.reduce((sum, item) => sum + item.quantity, 0),
+      value: total,
+      currency: META_CURRENCY,
+    },
+    `lead_${orderId}`,
+  );
+}
+
+function observeProductCardViews() {
+  if (typeof window === "undefined" || !("IntersectionObserver" in window)) {
+    return;
+  }
+  if (!productViewObserver) {
+    productViewObserver = new window.IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting || entry.intersectionRatio < 0.4) return;
+          const card = entry.target;
+          if (card.hidden) return;
+          const product = products.find((item) => item.id === card.dataset.id);
+          if (product) trackViewContent(product);
+          productViewObserver.unobserve(card);
+        });
+      },
+      { threshold: 0.4 },
+    );
+  }
+
+  products.forEach((p) => {
+    const card = grid.querySelector(`.product-card[data-id="${CSS.escape(p.id)}"]`);
+    if (!card) return;
+    if (card.hidden || viewedProductIds.has(p.id)) {
+      productViewObserver.unobserve(card);
+    } else {
+      productViewObserver.observe(card);
+    }
+  });
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -367,12 +510,14 @@ function wireProductCarousel(card, p) {
 
   prevBtn?.addEventListener("click", (e) => {
     e.stopPropagation();
+    trackViewContent(p);
     const base = pendingIndex !== null ? pendingIndex : getNearestIndex();
     scrollToSlide(base - 1);
   });
 
   nextBtn?.addEventListener("click", (e) => {
     e.stopPropagation();
+    trackViewContent(p);
     const base = pendingIndex !== null ? pendingIndex : getNearestIndex();
     scrollToSlide(base + 1);
   });
@@ -380,6 +525,7 @@ function wireProductCarousel(card, p) {
   dots.forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
+      trackViewContent(p);
       scrollToSlide(Number(btn.dataset.image));
     });
   });
@@ -487,8 +633,14 @@ function buildProductCard(p) {
       return;
     }
 
-    selectedProducts[p.id] = !selectedProducts[p.id];
+    const wasSelected = Boolean(selectedProducts[p.id]);
+    selectedProducts[p.id] = !wasSelected;
     quantities[p.id] = selectedProducts[p.id] ? 1 : 0;
+
+    trackViewContent(p);
+    if (!wasSelected && selectedProducts[p.id]) {
+      trackAddToCart(p, 1);
+    }
 
     updateProductCard(p.id);
     renderOrder();
@@ -525,6 +677,7 @@ function updateProductCard(id) {
 
 function renderProducts(filter = "all", rebuild = false) {
   if (rebuild) {
+    productViewObserver?.disconnect();
     grid.innerHTML = "";
   }
 
@@ -542,6 +695,8 @@ function renderProducts(filter = "all", rebuild = false) {
     card.hidden = !(filter === "all" || p.category === filter);
     updateProductCard(p.id);
   });
+
+  observeProductCardViews();
 }
 
 async function loadProducts() {
@@ -573,15 +728,24 @@ async function loadProducts() {
 }
 
 function changeQty(id, delta) {
-  quantities[id] = Math.max(0, quantities[id] + delta);
+  const prevQty = quantities[id] || 0;
+  quantities[id] = Math.max(0, prevQty + delta);
   selectedProducts[id] = quantities[id] > 0;
+
+  if (prevQty === 0 && quantities[id] > 0) {
+    const product = products.find((item) => item.id === id);
+    if (product) {
+      trackViewContent(product);
+      trackAddToCart(product, quantities[id]);
+    }
+  }
 
   updateProductCard(id);
   renderOrder();
 }
 
 function renderOrder() {
-  const chosen = products.filter((p) => quantities[p.id] > 0);
+  const chosen = getChosenProducts();
   const count = chosen.reduce((sum, p) => sum + quantities[p.id], 0);
   const total = chosen.reduce((sum, p) => sum + p.price * quantities[p.id], 0);
   document.getElementById("itemCount").textContent =
@@ -771,6 +935,7 @@ function requestCurrentLocation(statusEl, onSuccess) {
 }
 
 document.getElementById("locateBtn").addEventListener("click", () => {
+  trackInitiateCheckout();
   if (selectedCoords) {
     openLocationDialog("edit");
   } else {
@@ -1066,10 +1231,15 @@ function syncFieldValidity(el, showErrors = false) {
   return !errorMsg;
 }
 
+checkoutForm.addEventListener("focusin", () => {
+  trackInitiateCheckout();
+});
+
 checkoutForm.querySelectorAll("input, textarea").forEach((el) => {
   el.setAttribute("aria-invalid", "false");
   el.addEventListener("blur", () => syncFieldValidity(el, true));
   el.addEventListener("input", () => {
+    trackInitiateCheckout();
     if (el.getAttribute("aria-invalid") === "true") {
       syncFieldValidity(el, true);
     } else {
@@ -1083,6 +1253,8 @@ document.getElementById("placeAnotherBtn").addEventListener("click", () => {
     quantities[p.id] = 0;
     selectedProducts[p.id] = false;
   });
+  addedToCartProductIds.clear();
+  checkoutInitiated = false;
   const activeFilter =
     document.querySelector(".filter.active")?.dataset.filter || "all";
   renderProducts(activeFilter);
@@ -1108,7 +1280,7 @@ document.getElementById("placeAnotherBtn").addEventListener("click", () => {
 });
 
 function validateCheckoutInputs() {
-  const chosen = products.filter((p) => quantities[p.id] > 0);
+  const chosen = getChosenProducts();
   if (!chosen.length) {
     setCheckoutFeedback(
       "Please add at least one product before placing your order.",
@@ -1152,7 +1324,7 @@ async function submitValidatedOrder() {
   if (!validateCheckoutInputs()) return;
   if (submitOrderBtn?.disabled) return;
 
-  const chosen = products.filter((p) => quantities[p.id] > 0);
+  const chosen = getChosenProducts();
   const nameInput = document.getElementById("customerName");
   const phoneInput = document.getElementById("customerPhone");
   const addressInput = document.getElementById("customerAddress");
@@ -1339,6 +1511,9 @@ async function submitValidatedOrder() {
   orderConfirmation.hidden = false;
   setCheckoutFeedback("");
 
+  trackInitiateCheckout();
+  trackLead(orderId, orderItems, total);
+
   const sendSheetBackup = async (finalOrderId) => {
     if (!GOOGLE_SCRIPT_URL) return;
     try {
@@ -1411,6 +1586,7 @@ async function submitValidatedOrder() {
 checkoutForm.addEventListener("submit", (e) => {
   e.preventDefault();
   setCheckoutFeedback("");
+  trackInitiateCheckout();
 
   if (!validateCheckoutInputs()) return;
 
