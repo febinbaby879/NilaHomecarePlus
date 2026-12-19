@@ -57,8 +57,8 @@ const fallbackProducts = [
   {
     id: "handwash",
     name: "Rose & Aloe Hand Wash",
-    category: "wash",
-    tag: "HAND CARE",
+    category: "personal-care",
+    tag: "PERSONAL CARE",
     price: 99,
     desc: "A gentle everyday hand wash with a fresh, uplifting fragrance.",
     images: [
@@ -69,8 +69,8 @@ const fallbackProducts = [
   {
     id: "dishwash",
     name: "Fresh Dish Wash",
-    category: "wash",
-    tag: "LAUNDRY",
+    category: "household-essentials",
+    tag: "HOUSEHOLD",
     price: 149,
     desc: "Helps lift everyday dirt and leaves clothes feeling fresh.",
     images: [
@@ -82,8 +82,8 @@ const fallbackProducts = [
   {
     id: "clothwash",
     name: "Fresh Linen Cloth Wash",
-    category: "wash",
-    tag: "LAUNDRY",
+    category: "home-care",
+    tag: "HOME CARE",
     price: 149,
     desc: "Helps lift everyday dirt and leaves clothes feeling fresh.",
     images: [
@@ -96,7 +96,7 @@ const fallbackProducts = [
   {
     id: "phenyl",
     name: "Pine Disinfectant",
-    category: "surface",
+    category: "home-care",
     tag: "HOME CARE",
     price: 110,
     desc: "A crisp pine fragrance for routine cleaning around the home.",
@@ -108,8 +108,8 @@ const fallbackProducts = [
   {
     id: "toiletcleaner",
     name: "Power Toilet Cleaner",
-    category: "bathroom",
-    tag: "BATHROOM",
+    category: "cleaning-products",
+    tag: "CLEANING",
     price: 95,
     desc: "A practical bathroom-cleaning essential for your home.",
     images: [
@@ -120,14 +120,35 @@ const fallbackProducts = [
 ];
 
 const PLACEHOLDER_PRODUCT_IMAGE =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'%3E%3Crect width='400' height='300' fill='%23edf5e9'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%234f9b68' font-family='sans-serif' font-size='18'%3ENila Homeware Plus%3C/text%3E%3C/svg%3E";
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'%3E%3Crect width='400' height='300' fill='%23edf5e9'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%234f9b68' font-family='sans-serif' font-size='20' font-weight='bold'%3EETHIKAAM%3C/text%3E%3C/svg%3E";
 
 const CATEGORY_LABELS = {
   all: "All products",
+  "home-care": "Home Care",
+  "household-essentials": "Household Essentials",
+  "personal-care": "Personal Care",
+  "daily-needs": "Daily Needs",
+  "cleaning-products": "Cleaning Products",
+  // Preserved aliases for existing Firestore category values
   wash: "Washing",
-  surface: "Surface care",
+  surface: "Surface Care",
   bathroom: "Bathroom",
 };
+
+const PLANNED_CATEGORIES = [
+  { key: "home-care", label: "Home Care", aliases: ["surface"] },
+  { key: "household-essentials", label: "Household Essentials", aliases: [] },
+  { key: "personal-care", label: "Personal Care", aliases: ["wash"] },
+  { key: "daily-needs", label: "Daily Needs", aliases: [] },
+  { key: "cleaning-products", label: "Cleaning Products", aliases: ["bathroom"] },
+];
+
+function normalizeCategoryKey(rawCategory) {
+  return String(rawCategory || "home-care")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-");
+}
 
 let products = [];
 let quantities = {};
@@ -180,16 +201,14 @@ function normalizeFirestoreProduct(docSnap) {
   const price = Number(data.price);
   if (!Number.isFinite(price) || price <= 0) return null;
 
-  const category = String(data.category || "home")
-    .trim()
-    .toLowerCase();
-  const tag = String(data.tag || data.category || "HOME CARE")
+  const category = normalizeCategoryKey(data.category || "home-care");
+  const tag = String(data.tag || formatCategoryLabel(category) || "ETHIKAAM")
     .trim()
     .toUpperCase();
 
   return {
     id: String(data.id || docSnap.id),
-    name: String(data.name || "Home Care Essential").trim(),
+    name: String(data.name || "Everyday Essential").trim(),
     category,
     tag,
     price,
@@ -206,6 +225,26 @@ function formatCategoryLabel(category) {
   return category.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function renderUpcomingCategories(activeCategories) {
+  const upcomingEl = document.getElementById("upcomingCategories");
+  if (!upcomingEl) return;
+
+  const activeSet = new Set(activeCategories);
+  const upcoming = PLANNED_CATEGORIES.filter(
+    (cat) =>
+      !activeSet.has(cat.key) &&
+      !cat.aliases.some((alias) => activeSet.has(alias)),
+  ).map((cat) => cat.label);
+
+  upcoming.push("More Coming Soon");
+  upcomingEl.textContent = "";
+  const label = document.createElement("strong");
+  label.textContent = "Expanding soon: ";
+  upcomingEl.appendChild(label);
+  upcomingEl.appendChild(document.createTextNode(upcoming.join(" · ")));
+  upcomingEl.hidden = false;
+}
+
 function renderCategoryFilters() {
   if (!filtersContainer) return;
   const activeBefore =
@@ -219,6 +258,8 @@ function renderCategoryFilters() {
         `<button type="button" class="filter${cat === nextActive ? " active" : ""}" data-filter="${escapeHtml(cat)}">${escapeHtml(formatCategoryLabel(cat))}</button>`,
     )
     .join("");
+
+  renderUpcomingCategories(categories);
 }
 
 function wireProductCarousel(card, p) {
@@ -505,7 +546,7 @@ function renderProducts(filter = "all", rebuild = false) {
 
 async function loadProducts() {
   grid.innerHTML =
-    '<div class="products-loading" role="status">Loading fresh essentials…</div>';
+    '<div class="products-loading" role="status">Loading available products…</div>';
 
   let loaded = [];
   try {
@@ -546,13 +587,13 @@ function renderOrder() {
   document.getElementById("itemCount").textContent =
     `${count} ${count === 1 ? "item" : "items"}`;
   document.getElementById("orderTitle").textContent = count
-    ? "Your favourites"
-    : "A fresh start";
+    ? "Your selected items"
+    : "Start your order";
   document.getElementById("orderTotal").textContent = money(total);
 
   if (!chosen.length) {
     orderLines.innerHTML =
-      '<div class="empty-state"><span>＋</span><p>Your basket is waiting.</p><small>Add a few home-care favourites to get started.</small></div>';
+      '<div class="empty-state"><span>＋</span><p>Your basket is waiting.</p><small>Select products from the catalogue to get started.</small></div>';
     return;
   }
 
@@ -566,9 +607,12 @@ function renderOrder() {
   });
 
   chosen.forEach((p) => {
-    let line = orderLines.querySelector(`.order-line[data-id="${p.id}"]`);
+    let line = orderLines.querySelector(`.order-line[data-id="${CSS.escape(p.id)}"]`);
     const qty = quantities[p.id];
     const lineTotal = money(p.price * qty);
+    const safeName = escapeHtml(p.name);
+    const safeId = escapeHtml(p.id);
+    const safeThumb = escapeHtml(p.images[0]);
 
     if (!line) {
       line = document.createElement("div");
@@ -576,16 +620,16 @@ function renderOrder() {
       line.dataset.id = p.id;
       line.innerHTML = `
         <div class="checkout-item-left">
-          <img class="checkout-thumb" src="${p.images[0]}" alt="">
+          <img class="checkout-thumb" src="${safeThumb}" alt="">
           <div>
-            <div class="checkout-item-name">${p.name}</div>
+            <div class="checkout-item-name">${safeName}</div>
             <small>${money(p.price)} each</small>
           </div>
         </div>
         <div class="checkout-controls">
-          <button type="button" data-order-change="-1" data-id="${p.id}" aria-label="Decrease ${p.name} quantity">−</button>
+          <button type="button" data-order-change="-1" data-id="${safeId}" aria-label="Decrease ${safeName} quantity">−</button>
           <span class="order-line-qty">${qty}</span>
-          <button type="button" data-order-change="1" data-id="${p.id}" aria-label="Increase ${p.name} quantity">+</button>
+          <button type="button" data-order-change="1" data-id="${safeId}" aria-label="Increase ${safeName} quantity">+</button>
         </div>
         <strong class="order-line-total">${lineTotal}</strong>
       `;
@@ -1237,7 +1281,7 @@ async function submitValidatedOrder() {
     const locationText = mapUrl ? `\nGoogle Maps location: ${mapUrl}` : "";
 
     const message =
-      `Hello Nila Homeware Plus! I would like to place an order.\n\n` +
+      `Hello ETHIKAAM (ethikaam.com)! I would like to place an order.\n\n` +
       orderIdLine +
       `CUSTOMER DETAILS\n` +
       `Name: ${name}\n` +

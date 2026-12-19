@@ -3,19 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f8f5ee" />
-    <title>Nila Homeware Plus</title>
+    <meta name="theme-color" content="#f4f8ef" />
+    <meta
+      name="description"
+      content="ETHIKAAM (ethikaam.com) — Everything you need. Delivered to your doorstep. Discover useful products for everyday life and order easily on WhatsApp."
+    />
+    <title>ETHIKAAM | Everything You Need. Delivered to Your Doorstep.</title>
     <link
       rel="icon"
-      type="image/png"
-      sizes="512x512"
-      href="assets/favicon.png?v=2"
+      type="image/jpeg"
+      sizes="1600x1600"
+      href="assets/ethikaamfevcon.jpeg?v=3"
     />
-    <link rel="shortcut icon" type="image/png" href="assets/favicon.png?v=2" />
+    <link
+      rel="shortcut icon"
+      type="image/jpeg"
+      href="assets/ethikaamfevcon.jpeg?v=3"
+    />
     <link
       rel="apple-touch-icon"
-      sizes="512x512"
-      href="assets/favicon.png?v=2"
+      sizes="1600x1600"
+      href="assets/ethikaamfevcon.jpeg?v=3"
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -30,41 +38,54 @@
       <a class="brand" href="#">
         <img
           class="brand-logo"
-          src="assets/nila-logo.png"
-          alt="Nila Homeware Plus logo"
+          src="assets/ethikaam%20websitelogo.jpeg"
+          alt="ETHIKAAM — ethikaam.com"
+          width="1600"
+          height="400"
+          decoding="async"
         />
       </a>
-      <div class="fresh"><span></span> Freshly packed for your home</div>
-      <a class="header-order" href="#catalogue"
-        >Shop essentials <span>↗</span></a
-      >
+      <p class="header-tagline">
+        <span aria-hidden="true"></span> Everything you need. Delivered to your
+        doorstep.
+      </p>
+      <nav class="topbar-nav" aria-label="Primary">
+        <a class="nav-link" href="#catalogue">Products</a>
+        <a class="nav-link" href="#how-it-works">How It Works</a>
+        <a class="nav-link" href="#about">About</a>
+        <a class="header-order" href="#order">Your Order <span>↗</span></a>
+      </nav>
     </header>
 
     <main class="page-wrap">
       <section class="hero">
         <div class="hero-copy">
-          <span class="eyebrow light">EVERYDAY HOME ESSENTIALS</span>
-          <h1>A cleaner home,<br /><i>a happier you.</i></h1>
+          <span class="eyebrow light">ETHIKAAM · ETHIKAAM.COM</span>
+          <h1>Everything You Need,<br /><i>Just a Click Away!</i></h1>
           <p>
-            Thoughtful cleaning essentials for the little moments that make a
-            house feel like home. Pick your favourites and order directly on
-            WhatsApp.
+            Explore useful everyday products, order with ease and enjoy
+            convenient doorstep delivery. Discover useful products for everyday
+            life and get your favourite essentials delivered after confirmation.
           </p>
           <div class="hero-points">
-            <span>✓ Quality home care</span
-            ><span>✓ Easy WhatsApp ordering</span>
+            <span>✓ Curated everyday products</span
+            ><span>✓ Easy WhatsApp ordering &amp; location pin</span>
           </div>
-          <a class="hero-cta" href="#catalogue">Explore products <b>↓</b></a>
+          <a class="hero-cta" href="#catalogue"
+            >Explore Products <b aria-hidden="true">↓</b></a
+          >
         </div>
         <div class="hero-art" aria-hidden="true">
           <div class="orbit orbit-one"></div>
           <div class="orbit orbit-two"></div>
           <div class="hero-stamp">
-            <small>CARE FOR</small><strong>every<br />corner</strong>
+            <small>ETHIKAAM</small><strong>to your<br />doorstep</strong>
           </div>
           <div class="hero-bottle bottle-a">✦</div>
           <div class="hero-bottle bottle-b">✧</div>
-          <span class="art-note">A little freshness goes a long way.</span>
+          <span class="art-note"
+            >Everything you need. Delivered to your doorstep.</span
+          >
         </div>
       </section>
 
@@ -72,19 +93,21 @@
         <div class="catalogue" id="productsSection">
           <div class="section-heading">
             <div>
-              <span class="eyebrow">THE DAILY SHELF</span>
-              <h2>Choose your essentials</h2>
+              <span class="eyebrow">AVAILABLE COLLECTION</span>
+              <h2>Browse everyday products</h2>
             </div>
-            <p>Tap + to add products to your order</p>
+            <p>Tap any product card to select and adjust quantity</p>
           </div>
           <div class="filters" id="filters">
-            <button class="filter active" data-filter="all">
+            <button type="button" class="filter active" data-filter="all">
               All products
             </button>
-            <button class="filter" data-filter="wash">Washing</button>
-            <button class="filter" data-filter="surface">Surface care</button>
-            <button class="filter" data-filter="bathroom">Bathroom</button>
           </div>
+          <p
+            class="upcoming-categories"
+            id="upcomingCategories"
+            hidden
+          ></p>
           <div class="product-grid" id="productGrid"></div>
         </div>
 
@@ -92,7 +115,7 @@
           <div class="order-head">
             <div>
               <span class="eyebrow">YOUR ORDER</span>
-              <h3 id="orderTitle">A fresh start</h3>
+              <h3 id="orderTitle">Start your order</h3>
             </div>
             <span class="item-count" id="itemCount">0 items</span>
           </div>
@@ -100,14 +123,15 @@
             <div class="empty-state">
               <span>＋</span>
               <p>Your basket is waiting.</p>
-              <small>Add a few home-care favourites to get started.</small>
+              <small>Select products from the catalogue to get started.</small>
             </div>
           </div>
           <div class="total-row">
             <span>Order subtotal</span><strong id="orderTotal">₹0.00</strong>
           </div>
           <p class="small-note">
-            Delivery charges, if any, can be confirmed on WhatsApp.
+            Delivery availability and charges will be confirmed on WhatsApp
+            based on your location.
           </p>
 
           <form id="checkoutForm" novalidate>
@@ -125,7 +149,8 @@
                 required
               />
               <p id="customerNameError" class="field-error" hidden>
-                <span role="img" aria-label="Error">⚠</span> Enter your full name (at least 2 characters).
+                <span role="img" aria-label="Error">⚠</span> Enter your full
+                name (at least 2 characters).
               </p>
             </div>
 
@@ -146,7 +171,8 @@
                 required
               />
               <p id="customerPhoneError" class="field-error" hidden>
-                <span role="img" aria-label="Error">⚠</span> Enter a valid 10-digit mobile number.
+                <span role="img" aria-label="Error">⚠</span> Enter a valid
+                10-digit mobile number.
               </p>
             </div>
 
@@ -164,7 +190,8 @@
                 required
               ></textarea>
               <p id="customerAddressError" class="field-error" hidden>
-                <span role="img" aria-label="Error">⚠</span> Enter your complete delivery address (at least 5 characters).
+                <span role="img" aria-label="Error">⚠</span> Enter your complete
+                delivery address (at least 5 characters).
               </p>
             </div>
 
@@ -198,8 +225,8 @@
               </div>
             </div>
             <p class="location-help">
-              Optional — share your location to help us find your delivery
-              address easily.
+              Optional — share your location to help us confirm coverage and find
+              your delivery address easily.
             </p>
 
             <div
@@ -247,94 +274,76 @@
       </section>
 
       <section
-        class="testimonials-section"
-        id="reviews"
-        aria-labelledby="reviews-heading"
+        class="steps-section"
+        id="how-it-works"
+        aria-labelledby="how-it-works-heading"
       >
         <div class="section-heading">
           <div>
-            <span class="eyebrow">CUSTOMER REVIEWS</span>
-            <h2 id="reviews-heading">Trusted in everyday homes</h2>
+            <span class="eyebrow">HOW IT WORKS</span>
+            <h2 id="how-it-works-heading">Ordering made simple</h2>
           </div>
-          <p class="reviews-summary">
-            <span class="rating-stars" aria-hidden="true">★★★★★</span>
-            <span class="visually-hidden">Rated 4.9 out of 5 stars</span>
-            4.9 average from Wayanad households
-          </p>
+          <p>Four easy steps from browsing to doorstep delivery</p>
         </div>
 
-        <div class="reviews-grid">
-          <article class="review-card">
-            <header class="review-header">
-              <div class="review-rating">
-                <span class="rating-stars" aria-hidden="true">★★★★★</span>
-                <span class="visually-hidden">Rated 5 out of 5 stars</span>
-              </div>
-              <span class="review-tag">FLOOR CARE</span>
-            </header>
-            <blockquote class="review-quote">
-              <p>
-                “The Lemon Floor Cleaner leaves our tiled rooms spotless without
-                any harsh chemical smell. A single capful goes a long way.”
-              </p>
-            </blockquote>
-            <footer class="review-footer">
-              <div>
-                <strong>Meera Nair</strong>
-                <small>Kalpetta, Wayanad · Lemon Floor Cleaner</small>
-              </div>
-              <span class="verified-badge">Verified order</span>
-            </footer>
+        <ol class="steps-grid">
+          <li class="step-card">
+            <span class="step-number" aria-hidden="true">01</span>
+            <h3>Explore Products</h3>
+            <p>Browse available products.</p>
+          </li>
+          <li class="step-card">
+            <span class="step-number" aria-hidden="true">02</span>
+            <h3>Select Your Items</h3>
+            <p>Choose what you need.</p>
+          </li>
+          <li class="step-card">
+            <span class="step-number" aria-hidden="true">03</span>
+            <h3>Place Your Order</h3>
+            <p>Submit your order through WhatsApp.</p>
+          </li>
+          <li class="step-card">
+            <span class="step-number" aria-hidden="true">04</span>
+            <h3>Doorstep Delivery</h3>
+            <p>Receive your order at your delivery location after confirmation.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section
+        class="brand-story-section"
+        aria-label="About ETHIKAAM and delivery information"
+      >
+        <div class="brand-story-grid">
+          <article class="info-panel" id="about">
+            <span class="eyebrow">ABOUT ETHIKAAM</span>
+            <h2>Built for convenient everyday shopping</h2>
+            <p>
+              ETHIKAAM is an online shopping initiative focused on making
+              everyday shopping simpler and convenient. We bring useful products
+              closer to customers through easy online ordering and doorstep
+              delivery.
+            </p>
+            <p>
+              We are starting with selected products and gradually expanding our
+              collection based on customer needs. Our goal is to become a
+              convenient shopping destination for everyday essentials.
+            </p>
           </article>
 
-          <article class="review-card">
-            <header class="review-header">
-              <div class="review-rating">
-                <span class="rating-stars" aria-hidden="true">★★★★★</span>
-                <span class="visually-hidden">Rated 5 out of 5 stars</span>
-              </div>
-              <span class="review-tag">LAUNDRY &amp; HOME</span>
-            </header>
-            <blockquote class="review-quote">
-              <p>
-                “Fresh Linen Cloth Wash keeps everyday clothes soft and fresh,
-                and the Pine Disinfectant works great for porch and wash areas.”
-              </p>
-            </blockquote>
-            <footer class="review-footer">
-              <div>
-                <strong>Rahul Menon</strong>
-                <small
-                  >Sulthan Bathery, Wayanad · Cloth Wash &amp; Pine
-                  Disinfectant</small
-                >
-              </div>
-              <span class="verified-badge">Verified order</span>
-            </footer>
-          </article>
-
-          <article class="review-card">
-            <header class="review-header">
-              <div class="review-rating">
-                <span class="rating-stars" aria-hidden="true">★★★★★</span>
-                <span class="visually-hidden">Rated 5 out of 5 stars</span>
-              </div>
-              <span class="review-tag">HAND CARE</span>
-            </header>
-            <blockquote class="review-quote">
-              <p>
-                “Rose &amp; Aloe Hand Wash feels gentle even with frequent
-                kitchen use, and placing the order on WhatsApp with location pin
-                was effortless.”
-              </p>
-            </blockquote>
-            <footer class="review-footer">
-              <div>
-                <strong>Anitha George</strong>
-                <small>Mananthavady, Wayanad · Rose &amp; Aloe Hand Wash</small>
-              </div>
-              <span class="verified-badge">Verified order</span>
-            </footer>
+          <article class="info-panel info-panel-accent" id="delivery">
+            <span class="eyebrow">DOORSTEP DELIVERY</span>
+            <h2>Your Convenience, Delivered.</h2>
+            <p>
+              Place your order online and let us bring your selected products to
+              your doorstep. Delivery availability and charges will be confirmed
+              based on your location.
+            </p>
+            <ul class="delivery-points">
+              <li>✓ Location-based delivery confirmation on WhatsApp</li>
+              <li>✓ Share your GPS pin or Google Maps link at checkout</li>
+              <li>✓ Order summary and charges confirmed before dispatch</li>
+            </ul>
           </article>
         </div>
       </section>
@@ -349,54 +358,57 @@
             <span class="eyebrow">QUESTIONS &amp; ANSWERS</span>
             <h2 id="faq-heading">Frequently asked questions</h2>
           </div>
-          <p>Quick answers about ordering, delivery, and home care</p>
+          <p>Quick answers about ordering, products, and doorstep delivery</p>
         </div>
 
         <details class="faq-item" open>
-          <summary>How do I place an order?</summary>
+          <summary>How do I place an order on ETHIKAAM?</summary>
           <div class="faq-answer">
             <p>
-              Tap the products you want to add them to your basket, adjust
-              quantities, fill in your name, phone number, and address, add your
-              current location, and tap <strong>Send order on WhatsApp</strong>.
-              No account or online prepayment is needed.
+              Tap the products you want to select them, adjust quantities, enter
+              your name, mobile number, and delivery address, optionally add your
+              location pin, and tap <strong>Send order on WhatsApp</strong>. No
+              account or online prepayment is needed.
             </p>
           </div>
         </details>
 
         <details class="faq-item">
-          <summary>How are delivery charges and timing confirmed?</summary>
+          <summary>How are delivery availability and charges confirmed?</summary>
           <div class="faq-answer">
             <p>
-              Delivery charges depend on your location and order size. Once your
-              order arrives on WhatsApp, we confirm stock availability, delivery
-              fees (if any), and your expected delivery window before dispatch.
+              Delivery availability, timing, and charges depend on your delivery
+              location and selected items. Once your order is submitted on
+              WhatsApp, we confirm product availability and delivery charges
+              before dispatch.
             </p>
           </div>
         </details>
 
         <details class="faq-item">
-          <summary>What payment methods do you accept?</summary>
+          <summary>What products are available on ETHIKAAM?</summary>
           <div class="faq-answer">
             <p>
-              You do not pay on the website. After we confirm your order in
-              WhatsApp chat, you can pay via UPI or cash on delivery.
+              We are starting with selected everyday essentials and gradually
+              expanding into more household essentials, personal care, daily
+              needs, and useful everyday items based on customer demand.
             </p>
           </div>
         </details>
 
         <details class="faq-item">
-          <summary>Why do I need to share my current location?</summary>
+          <summary>Why is sharing a location pin helpful?</summary>
           <div class="faq-answer">
             <p>
-              Your GPS pin generates a Google Maps link so our delivery person
-              can reach your home accurately without repeated landmark calls.
+              Your GPS pin or Google Maps link helps us confirm delivery
+              coverage for your area and reach your doorstep accurately without
+              repeated landmark calls.
             </p>
           </div>
         </details>
 
         <details class="faq-item">
-          <summary>Can I change or cancel my order after sending it?</summary>
+          <summary>Can I update or cancel my order after sending it?</summary>
           <div class="faq-answer">
             <p>
               Yes. Simply message us in the same WhatsApp chat before your order
@@ -406,9 +418,73 @@
         </details>
       </section>
 
-      <footer>
-        <span>© <span id="year"></span> Nila Homeware Plus</span
-        ><span>Made for a fresher everyday.</span>
+      <footer class="site-footer">
+        <div class="footer-grid">
+          <div class="footer-brand">
+            <a class="footer-logo-link" href="#">
+              <img
+                class="footer-logo"
+                src="assets/ethikaam%20websitelogo.jpeg"
+                alt="ETHIKAAM — ethikaam.com"
+                width="1600"
+                height="400"
+                loading="lazy"
+                decoding="async"
+              />
+            </a>
+            <p class="footer-tagline">
+              <strong>ETHIKAAM</strong> — Everything you need. Delivered to your
+              doorstep.
+            </p>
+            <p class="footer-about">
+              ETHIKAAM is an online shopping initiative making everyday shopping
+              simpler with selected products today and an expanding collection of
+              everyday essentials over time.
+            </p>
+          </div>
+
+          <div class="footer-col">
+            <h3>Product Categories</h3>
+            <ul class="footer-list" id="footerCategoryList">
+              <li>Home Care</li>
+              <li>Household Essentials</li>
+              <li>Personal Care</li>
+              <li>Daily Needs</li>
+              <li>Cleaning Products</li>
+              <li class="coming-soon-note">More Coming Soon</li>
+            </ul>
+          </div>
+
+          <div class="footer-col">
+            <h3>Connect &amp; Order</h3>
+            <ul class="footer-list">
+              <li>
+                <a
+                  href="https://wa.me/919539040769?text=Hello%20ETHIKAAM!%20I%20would%20like%20to%20enquire%20about%20ordering."
+                  target="_blank"
+                  rel="noopener"
+                  >WhatsApp: +91 95390 40769 ↗</a
+                >
+              </li>
+              <li>
+                <a href="https://ethikaam.com" target="_blank" rel="noopener"
+                  >Website: ethikaam.com ↗</a
+                >
+              </li>
+              <li><a href="#catalogue">Explore Products</a></li>
+              <li><a href="#how-it-works">How It Works</a></li>
+              <li><a href="#about">About ETHIKAAM</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <span
+            >© <span id="year"></span> ETHIKAAM · ethikaam.com. All rights
+            reserved.</span
+          >
+          <span>Everything you need. Delivered to your doorstep.</span>
+        </div>
       </footer>
     </main>
     <div class="toast" id="toast" role="status"></div>
