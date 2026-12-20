@@ -169,7 +169,7 @@ let checkoutInitiated = false;
 let productViewObserver = null;
 
 function getChosenProducts() {
-  return products.filter((p) => quantities[p.id] > 0);
+  return products.filter((p) => p.inStock !== false && quantities[p.id] > 0);
 }
 
 function trackMetaEvent(eventName, params = {}, eventId = "") {
@@ -339,10 +339,19 @@ function extractProductImages(data) {
 
 function normalizeFirestoreProduct(docSnap) {
   const data = docSnap.data() || {};
-  if (data.active === false || data.inStock === false) return null;
+  if (data.active === false) return null;
 
   const price = Number(data.price);
   if (!Number.isFinite(price) || price <= 0) return null;
+
+  const hasZeroStock =
+    (typeof data.stock === "number" && data.stock <= 0) ||
+    (typeof data.stockQty === "number" && data.stockQty <= 0) ||
+    (typeof data.stockCount === "number" && data.stockCount <= 0);
+  const inStock =
+    data.inStock !== false &&
+    data.outOfStock !== true &&
+    !hasZeroStock;
 
   const category = normalizeCategoryKey(data.category || "home-care");
   const tag = String(data.tag || formatCategoryLabel(category) || "ETHIKAAM")
@@ -355,6 +364,7 @@ function normalizeFirestoreProduct(docSnap) {
     category,
     tag,
     price,
+    inStock,
     desc: String(data.description ?? data.desc ?? "").trim(),
     images: extractProductImages(data),
     sortOrder: Number.isFinite(Number(data.sortOrder ?? data.order))
@@ -532,8 +542,11 @@ function wireProductCarousel(card, p) {
 }
 
 function buildProductCard(p) {
+  const isOutOfStock = p.inStock === false;
   const card = document.createElement("article");
-  card.className = "product-card";
+  card.className = isOutOfStock
+    ? "product-card is-out-of-stock"
+    : "product-card";
   card.dataset.id = p.id;
   card.dataset.category = p.category;
 
@@ -545,7 +558,10 @@ function buildProductCard(p) {
 
   card.innerHTML = `
     <div class="product-image"${hasMultipleImages ? ` role="region" aria-roledescription="carousel" aria-label="${safeName} images"` : ""}>
-      <span class="category-pill">${safeTag}</span>
+      <div class="card-badges">
+        <span class="category-pill">${safeTag}</span>
+        <span class="stock-badge"${isOutOfStock ? "" : " hidden"}>OUT OF STOCK</span>
+      </div>
 
       ${
         hasMultipleImages
@@ -613,8 +629,12 @@ function buildProductCard(p) {
         </div>
       </div>
 
-      <div class="select-hint">
+      <div class="select-hint"${isOutOfStock ? " hidden" : ""}>
         Click to select
+      </div>
+
+      <div class="out-of-stock-hint"${isOutOfStock ? "" : " hidden"}>
+        Out of stock
       </div>
     </div>
   `;
@@ -633,11 +653,16 @@ function buildProductCard(p) {
       return;
     }
 
+    trackViewContent(p);
+    if (p.inStock === false) {
+      showToast(`${p.name} is currently out of stock.`);
+      return;
+    }
+
     const wasSelected = Boolean(selectedProducts[p.id]);
     selectedProducts[p.id] = !wasSelected;
     quantities[p.id] = selectedProducts[p.id] ? 1 : 0;
 
-    trackViewContent(p);
     if (!wasSelected && selectedProducts[p.id]) {
       trackAddToCart(p, 1);
     }
@@ -663,16 +688,24 @@ function updateProductCard(id) {
   const card = grid.querySelector(`.product-card[data-id="${CSS.escape(id)}"]`);
   if (!card) return;
 
-  const isSelected = Boolean(selectedProducts[id]);
+  const product = products.find((item) => item.id === id);
+  const isOutOfStock = product?.inStock === false;
+  const isSelected = !isOutOfStock && Boolean(selectedProducts[id]);
+
+  card.classList.toggle("is-out-of-stock", isOutOfStock);
   card.classList.toggle("selected", isSelected);
 
+  const stockBadge = card.querySelector(".stock-badge");
   const bottom = card.querySelector(".product-bottom");
   const hint = card.querySelector(".select-hint");
+  const outOfStockHint = card.querySelector(".out-of-stock-hint");
   const qtyEl = card.querySelector(`#qty-${CSS.escape(id)}`);
 
-  if (bottom) bottom.hidden = !isSelected;
-  if (hint) hint.hidden = isSelected;
-  if (qtyEl) qtyEl.textContent = quantities[id];
+  if (stockBadge) stockBadge.hidden = !isOutOfStock;
+  if (bottom) bottom.hidden = isOutOfStock || !isSelected;
+  if (hint) hint.hidden = isOutOfStock || isSelected;
+  if (outOfStockHint) outOfStockHint.hidden = !isOutOfStock;
+  if (qtyEl) qtyEl.textContent = isOutOfStock ? 0 : quantities[id];
 }
 
 function renderProducts(filter = "all", rebuild = false) {
@@ -769,9 +802,11 @@ async function loadProducts() {
   }
 
   products = loaded.length ? loaded : [...fallbackProducts];
-  quantities = Object.fromEntries(products.map((p) => [p.id, quantities[p.id] || 0]));
+  quantities = Object.fromEntries(
+    products.map((p) => [p.id, p.inStock === false ? 0 : quantities[p.id] || 0]),
+  );
   selectedProducts = Object.fromEntries(
-    products.map((p) => [p.id, quantities[p.id] > 0]),
+    products.map((p) => [p.id, p.inStock !== false && quantities[p.id] > 0]),
   );
 
   renderCategoryFilters();
@@ -782,16 +817,23 @@ async function loadProducts() {
 }
 
 function changeQty(id, delta) {
+  const product = products.find((item) => item.id === id);
+  if (product?.inStock === false) {
+    quantities[id] = 0;
+    selectedProducts[id] = false;
+    updateProductCard(id);
+    renderOrder();
+    if (delta > 0) showToast(`${product.name} is currently out of stock.`);
+    return;
+  }
+
   const prevQty = quantities[id] || 0;
   quantities[id] = Math.max(0, prevQty + delta);
   selectedProducts[id] = quantities[id] > 0;
 
-  if (prevQty === 0 && quantities[id] > 0) {
-    const product = products.find((item) => item.id === id);
-    if (product) {
-      trackViewContent(product);
-      trackAddToCart(product, quantities[id]);
-    }
+  if (prevQty === 0 && quantities[id] > 0 && product) {
+    trackViewContent(product);
+    trackAddToCart(product, quantities[id]);
   }
 
   updateProductCard(id);

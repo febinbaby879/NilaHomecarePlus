@@ -375,7 +375,7 @@ h1 i {
       border-color 0.2s ease,
       background-color 0.2s ease;
   }
-  .product-card:hover {
+  .product-card:not(.is-out-of-stock):hover {
     transform: translateY(-5px);
     box-shadow: 0 18px 36px rgba(19, 38, 28, 0.12);
   }
@@ -472,11 +472,19 @@ h1 i {
   outline: 2px solid var(--green);
   outline-offset: 2px;
 }
-.category-pill {
+.card-badges {
   position: absolute;
-  top: 14px;
-  left: 14px;
+  top: 12px;
+  inset-inline: 12px;
   z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+.category-pill {
   background: #ebf7e6;
   color: #16492b;
   border: 1px solid #cde4c6;
@@ -484,6 +492,17 @@ h1 i {
   padding: 6px 12px;
   font-size: 0.75rem;
   letter-spacing: 1px;
+  font-weight: 800;
+}
+.stock-badge {
+  margin-inline-start: auto;
+  background: #fbeae8;
+  color: #9c2318;
+  border: 1px solid #f0c2bd;
+  border-radius: 25px;
+  padding: 6px 11px;
+  font-size: 0.75rem;
+  letter-spacing: 0.6px;
   font-weight: 800;
 }
 .image-dots {
@@ -1360,8 +1379,31 @@ dialog.location-dialog::backdrop {
   color: #144427;
 }
 
+/* Out-of-stock card state */
+.product-card.is-out-of-stock {
+  cursor: not-allowed;
+  background-color: #f8faf7;
+  border-color: #dce3da;
+  box-shadow: 0 6px 16px rgba(19, 38, 28, 0.04);
+}
+
+.product-card.is-out-of-stock .product-image {
+  background: linear-gradient(135deg, #eff2ed, #e5e9e3);
+}
+
+.product-card.is-out-of-stock .product-slide img {
+  opacity: 0.68;
+  filter: grayscale(35%);
+}
+
+.product-card.is-out-of-stock .product-title-row h3,
+.product-card.is-out-of-stock .price {
+  color: var(--muted);
+}
+
 /* Selection hint and quantity row share the exact same slot height */
-.select-hint {
+.select-hint,
+.out-of-stock-hint {
   display: flex;
   align-items: center;
   min-block-size: 61px;
@@ -1371,6 +1413,12 @@ dialog.location-dialog::backdrop {
   color: #2c4a39;
   font-size: 0.875rem;
   font-weight: 700;
+}
+
+.out-of-stock-hint {
+  border-top-color: #e6ddd9;
+  color: #9c2318;
+  font-weight: 800;
 }
 
 /* Selected quantity section */
@@ -1470,13 +1518,23 @@ dialog.location-dialog::backdrop {
     padding-bottom: 26px;
   }
 
-  .category-pill {
+  .card-badges {
     top: 8px;
-    left: 8px;
+    inset-inline: 8px;
+    gap: 4px;
+  }
+
+  .category-pill {
     padding: 4px 8px;
     font-size: 0.625rem;
     letter-spacing: 0.7px;
-    max-width: calc(100% - 16px);
+    max-width: 100%;
+  }
+
+  .stock-badge {
+    padding: 4px 7px;
+    font-size: 0.625rem;
+    letter-spacing: 0.4px;
   }
 
   .carousel-controls {
@@ -1543,6 +1601,7 @@ dialog.location-dialog::backdrop {
   }
 
   .select-hint,
+  .out-of-stock-hint,
   .product-bottom {
     min-block-size: 46px;
     margin-top: 10px;
@@ -1552,6 +1611,10 @@ dialog.location-dialog::backdrop {
   .select-hint {
     font-size: 0.78125rem;
     font-weight: 700;
+  }
+
+  .out-of-stock-hint {
+    font-size: 0.78125rem;
   }
 
   .qty-label {
