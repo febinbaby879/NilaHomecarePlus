@@ -840,6 +840,24 @@ function changeQty(id, delta) {
   renderOrder();
 }
 
+function updateBuyNowBar(count, total) {
+  if (!buyNowBar) return;
+  if (buyNowCount) {
+    buyNowCount.textContent = `${count} ${count === 1 ? "item" : "items"} selected`;
+  }
+  if (buyNowTotal) {
+    buyNowTotal.textContent = money(total);
+  }
+  const isStackedMobile =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(max-width: 800px)")?.matches;
+  const shouldHideForFormView = isStackedMobile && isCheckoutFormInView;
+  const shouldShow =
+    count > 0 && !checkoutForm?.hidden && !shouldHideForFormView;
+  buyNowBar.hidden = !shouldShow;
+}
+
 function renderOrder() {
   const chosen = getChosenProducts();
   const count = chosen.reduce((sum, p) => sum + quantities[p.id], 0);
@@ -850,6 +868,7 @@ function renderOrder() {
     ? "Your selected items"
     : "Start your order";
   document.getElementById("orderTotal").textContent = money(total);
+  updateBuyNowBar(count, total);
 
   if (!chosen.length) {
     orderLines.innerHTML =
@@ -1057,6 +1076,54 @@ const checkoutForm = document.getElementById("checkoutForm");
 const checkoutFeedback = document.getElementById("checkoutFeedback");
 const orderConfirmation = document.getElementById("orderConfirmation");
 const submitOrderBtn = document.getElementById("submitOrderBtn");
+const buyNowBar = document.getElementById("buyNowBar");
+const buyNowBtn = document.getElementById("buyNowBtn");
+const buyNowCount = document.getElementById("buyNowCount");
+const buyNowTotal = document.getElementById("buyNowTotal");
+let isCheckoutFormInView = false;
+
+buyNowBtn?.addEventListener("click", () => {
+  trackInitiateCheckout();
+  const detailTarget = checkoutForm || document.getElementById("order");
+  const reducedMotion = window.matchMedia?.(
+    "(prefers-reduced-motion: reduce)",
+  )?.matches;
+  detailTarget?.scrollIntoView({
+    behavior: reducedMotion ? "auto" : "smooth",
+    block: "start",
+  });
+  const nameInput = document.getElementById("customerName");
+  if (nameInput) {
+    setTimeout(
+      () => nameInput.focus({ preventScroll: true }),
+      reducedMotion ? 0 : 380,
+    );
+  }
+});
+
+if (
+  checkoutForm &&
+  typeof window !== "undefined" &&
+  "IntersectionObserver" in window
+) {
+  const checkoutObserver = new window.IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        isCheckoutFormInView =
+          entry.isIntersecting && entry.intersectionRatio >= 0.2;
+        const chosen = getChosenProducts();
+        const count = chosen.reduce((sum, p) => sum + quantities[p.id], 0);
+        const total = chosen.reduce(
+          (sum, p) => sum + p.price * quantities[p.id],
+          0,
+        );
+        updateBuyNowBar(count, total);
+      });
+    },
+    { threshold: [0, 0.2] },
+  );
+  checkoutObserver.observe(checkoutForm);
+}
 const locationDialog = document.getElementById("locationDialog");
 const locationDialogTitle = document.getElementById("locationDialogTitle");
 const locationDialogDesc = document.getElementById("locationDialogDesc");
@@ -1606,6 +1673,7 @@ async function submitValidatedOrder() {
   checkoutForm.hidden = true;
   orderConfirmation.hidden = false;
   setCheckoutFeedback("");
+  updateBuyNowBar(0, 0);
 
   trackInitiateCheckout();
   trackLead(orderId, orderItems, total);

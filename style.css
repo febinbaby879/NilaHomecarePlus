@@ -728,8 +728,9 @@ h1 i {
   color: var(--muted);
   line-height: 1.55;
 }
-form {
+#checkoutForm {
   margin-top: 22px;
+  scroll-margin-top: 20px;
 }
 label {
   display: block;
@@ -1104,6 +1105,106 @@ dialog.location-dialog::backdrop {
   color: var(--ink);
   font-weight: 800;
 }
+.buy-now-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  width: min(560px, calc(100% - 24px));
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 10px 18px;
+  border-radius: 20px;
+  background: #13261c;
+  color: #fff;
+  border: 1px solid rgba(197, 230, 154, 0.35);
+  box-shadow: 0 16px 36px rgba(19, 38, 28, 0.28);
+}
+
+.buy-now-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-inline-size: 0;
+  font-size: 0.9375rem;
+}
+
+.buy-now-summary strong {
+  color: #fff;
+  font-weight: 800;
+}
+
+.buy-now-sep {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.buy-now-total {
+  color: #c5e69a;
+  font-weight: 800;
+}
+
+.buy-now-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 14px;
+  padding: 12px 20px;
+  min-block-size: 44px;
+  background: #c5e69a;
+  color: #13261c;
+  font: 800 0.9375rem var(--font-sans);
+  cursor: pointer;
+  transition: background-color 0.18s ease, transform 0.18s ease;
+}
+
+.buy-now-btn:hover {
+  background: #d7f2b4;
+}
+
+.buy-now-btn:focus-visible {
+  outline: 2px solid #c5e69a;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .buy-now-bar {
+    transition:
+      opacity 0.24s ease,
+      transform 0.24s ease,
+      display 0.24s allow-discrete;
+  }
+
+  @starting-style {
+    .buy-now-bar:not([hidden]) {
+      opacity: 0;
+      transform: translate(-50%, 16px);
+    }
+  }
+}
+
+html:has(#buyNowBar:not([hidden])) {
+  scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+}
+
+body:has(#buyNowBar:not([hidden])) {
+  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+body:has(#buyNowBar:not([hidden])) .toast {
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+
+body:has(dialog[open]) .buy-now-bar,
+body:has(#checkoutForm:focus-within) .buy-now-bar {
+  display: none;
+}
+
 .toast {
   position: fixed;
   bottom: 24px;
@@ -1487,7 +1588,8 @@ dialog.location-dialog::backdrop {
   .hero-cta,
   .whatsapp-btn,
   .secondary-btn,
-  .location-btn
+  .location-btn,
+  .buy-now-btn
 ) {
   -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none;
@@ -1504,7 +1606,7 @@ dialog.location-dialog::backdrop {
   outline: none;
 }
 
-:where(button, .hero-cta, .whatsapp-btn, .secondary-btn):not(:disabled):active {
+:where(button, .hero-cta, .whatsapp-btn, .secondary-btn, .buy-now-btn):not(:disabled):active {
   scale: 0.98;
 }
 
