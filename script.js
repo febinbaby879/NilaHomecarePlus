@@ -60,6 +60,8 @@ const fallbackProducts = [
     category: "personal-care",
     tag: "PERSONAL CARE",
     price: 99,
+    originalPrice: 120,
+    discountLabel: "18% OFF",
     desc: "A gentle everyday hand wash with a fresh, uplifting fragrance.",
     images: [
       "assets/Modern Hand Wash Splash Advertisement.png",
@@ -72,6 +74,8 @@ const fallbackProducts = [
     category: "household-essentials",
     tag: "HOUSEHOLD",
     price: 149,
+    originalPrice: 180,
+    discountLabel: "17% OFF",
     desc: "Helps lift everyday dirt and leaves clothes feeling fresh.",
     images: [
       "assets/Modern Anti-Bacterial Lemon Dishwash Ad.png",
@@ -85,6 +89,8 @@ const fallbackProducts = [
     category: "home-care",
     tag: "HOME CARE",
     price: 149,
+    originalPrice: 185,
+    discountLabel: "19% OFF",
     desc: "Helps lift everyday dirt and leaves clothes feeling fresh.",
     images: [
       "assets/a_clean_product_shot_of_the_same_bottle_on_a_white.png",
@@ -99,6 +105,8 @@ const fallbackProducts = [
     category: "home-care",
     tag: "HOME CARE",
     price: 110,
+    originalPrice: 135,
+    discountLabel: "19% OFF",
     desc: "A crisp pine fragrance for routine cleaning around the home.",
     images: [
       "assets/Modern Toilet Cleaner Product Poster.png",
@@ -111,6 +119,8 @@ const fallbackProducts = [
     category: "cleaning-products",
     tag: "CLEANING",
     price: 95,
+    originalPrice: 120,
+    discountLabel: "21% OFF",
     desc: "A practical bathroom-cleaning essential for your home.",
     images: [
       "assets/Modern Toilet Cleaner Product Poster.png",
@@ -337,6 +347,51 @@ function extractProductImages(data) {
   return unique.length ? unique : [PLACEHOLDER_PRODUCT_IMAGE];
 }
 
+function normalizeProductPricing(rawData = {}, sellingPrice = 0) {
+  const price = Number(sellingPrice);
+  const rawOriginal = Number(
+    rawData.originalPrice ?? rawData.mrp ?? rawData.compareAtPrice,
+  );
+  const rawPct = Number(rawData.discountPercent ?? rawData.discountPct);
+  const rawAmount = Number(rawData.discountAmount ?? rawData.savings);
+
+  let originalPrice = null;
+  if (Number.isFinite(rawOriginal) && rawOriginal > price) {
+    originalPrice = Number(rawOriginal.toFixed(2));
+  } else if (Number.isFinite(rawAmount) && rawAmount > 0) {
+    originalPrice = Number((price + rawAmount).toFixed(2));
+  } else if (Number.isFinite(rawPct) && rawPct > 0 && rawPct < 95) {
+    originalPrice = Number((price / (1 - rawPct / 100)).toFixed(2));
+  }
+
+  let discountAmount = 0;
+  if (originalPrice !== null && originalPrice > price) {
+    discountAmount = Number((originalPrice - price).toFixed(2));
+  } else if (Number.isFinite(rawAmount) && rawAmount > 0) {
+    discountAmount = Number(rawAmount.toFixed(2));
+  }
+
+  const discountPercent =
+    originalPrice !== null && originalPrice > price
+      ? Math.round(((originalPrice - price) / originalPrice) * 100)
+      : Number.isFinite(rawPct) && rawPct > 0 && rawPct < 100
+        ? Math.round(rawPct)
+        : 0;
+
+  const explicitLabel = String(
+    rawData.discountLabel ?? rawData.offerLabel ?? "",
+  ).trim();
+  const discountLabel =
+    explicitLabel || (discountPercent > 0 ? `${discountPercent}% OFF` : "");
+
+  return {
+    originalPrice,
+    discountAmount,
+    discountPercent,
+    discountLabel,
+  };
+}
+
 function normalizeFirestoreProduct(docSnap) {
   const data = docSnap.data() || {};
   if (data.active === false) return null;
@@ -364,6 +419,7 @@ function normalizeFirestoreProduct(docSnap) {
     category,
     tag,
     price,
+    ...normalizeProductPricing(data, price),
     inStock,
     desc: String(data.description ?? data.desc ?? "").trim(),
     images: extractProductImages(data),
@@ -556,6 +612,17 @@ function buildProductCard(p) {
   const safeDesc = escapeHtml(p.desc);
   const safeId = escapeHtml(p.id);
 
+  const pricing = normalizeProductPricing(p, p.price);
+  const hasOriginalPrice =
+    Number.isFinite(pricing.originalPrice) && pricing.originalPrice > Number(p.price);
+  const hasDiscountAmount =
+    Number.isFinite(pricing.discountAmount) && pricing.discountAmount > 0;
+  const hasDiscountLabel = Boolean(pricing.discountLabel);
+  const showDiscountRow = hasDiscountLabel || hasDiscountAmount;
+  const safeDiscountLabel = escapeHtml(
+    pricing.discountLabel || (hasDiscountAmount ? "DISCOUNT" : ""),
+  );
+
   card.innerHTML = `
     <div class="product-image"${hasMultipleImages ? ` role="region" aria-roledescription="carousel" aria-label="${safeName} images"` : ""}>
       <div class="card-badges">
@@ -614,10 +681,31 @@ function buildProductCard(p) {
     <div class="product-info">
       <div class="product-title-row">
         <h3>${safeName}</h3>
-        <span class="price">${money(p.price)}</span>
+        <div class="price-block">
+          <span class="price">${money(p.price)}</span>
+          ${hasOriginalPrice ? `<s class="original-price"><span class="visually-hidden">Original price: </span>${money(pricing.originalPrice)}</s>` : ""}
+        </div>
       </div>
 
-      <p class="product-desc">${safeDesc}</p>
+      ${
+        showDiscountRow
+          ? `<div class="discount-row">
+              ${safeDiscountLabel ? `<span class="discount-badge">${safeDiscountLabel}</span>` : ""}
+              ${hasDiscountAmount ? `<span class="discount-amount">Save ${money(pricing.discountAmount)}</span>` : ""}
+            </div>`
+          : ""
+      }
+
+      <div class="product-desc-wrap">
+        <p class="product-desc" id="desc-${safeId}">${safeDesc}</p>
+        <button
+          type="button"
+          class="read-more-btn"
+          aria-expanded="false"
+          aria-controls="desc-${safeId}"
+          hidden
+        >Read more</button>
+      </div>
 
       <div class="product-bottom" hidden>
         <span class="qty-label">QUANTITY</span>
@@ -639,6 +727,17 @@ function buildProductCard(p) {
     </div>
   `;
 
+  const readMoreBtn = card.querySelector(".read-more-btn");
+  const descEl = card.querySelector(".product-desc");
+  if (readMoreBtn && descEl) {
+    readMoreBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isExpanded = descEl.classList.toggle("is-expanded");
+      readMoreBtn.setAttribute("aria-expanded", String(isExpanded));
+      readMoreBtn.textContent = isExpanded ? "Show less" : "Read more";
+    });
+  }
+
   // Clicking the card selects or deselects it without interfering with swipes or buttons.
   card.addEventListener("click", (e) => {
     if (card.dataset.suppressClick === "1") {
@@ -648,7 +747,8 @@ function buildProductCard(p) {
     if (
       e.target.closest(".qty-control") ||
       e.target.closest(".image-dots") ||
-      e.target.closest(".carousel-controls")
+      e.target.closest(".carousel-controls") ||
+      e.target.closest(".read-more-btn")
     ) {
       return;
     }
@@ -708,6 +808,49 @@ function updateProductCard(id) {
   if (qtyEl) qtyEl.textContent = isOutOfStock ? 0 : quantities[id];
 }
 
+let descResizeObserver = null;
+
+function syncDescriptionToggle(card) {
+  const desc = card?.querySelector(".product-desc");
+  const btn = card?.querySelector(".read-more-btn");
+  if (!desc || !btn || card.hidden) return;
+
+  if (desc.classList.contains("is-expanded")) {
+    btn.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    btn.textContent = "Show less";
+    return;
+  }
+
+  // Only show the Read more toggle when text overflows the 3-line clamp.
+  const overflows = desc.scrollHeight > desc.clientHeight + 2;
+  btn.hidden = !overflows;
+  btn.setAttribute("aria-expanded", "false");
+  btn.textContent = "Read more";
+}
+
+function syncDescriptionToggles() {
+  if (!grid || typeof grid.querySelectorAll !== "function") return;
+  const cards = grid.querySelectorAll(".product-card");
+  if (typeof cards?.forEach === "function") {
+    cards.forEach((card) => syncDescriptionToggle(card));
+  }
+}
+
+function ensureDescriptionResizeObserver() {
+  if (
+    descResizeObserver ||
+    typeof ResizeObserver !== "function" ||
+    !grid
+  ) {
+    return;
+  }
+  descResizeObserver = new ResizeObserver(() => {
+    syncDescriptionToggles();
+  });
+  descResizeObserver.observe(grid);
+}
+
 function renderProducts(filter = "all", rebuild = false) {
   if (rebuild) {
     productViewObserver?.disconnect();
@@ -729,8 +872,19 @@ function renderProducts(filter = "all", rebuild = false) {
     updateProductCard(p.id);
   });
 
+  ensureDescriptionResizeObserver();
+  syncDescriptionToggles();
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(syncDescriptionToggles);
+  }
   observeProductCardViews();
   observeScrollReveals();
+}
+
+if (typeof document !== "undefined" && document.fonts?.ready?.then) {
+  document.fonts.ready.then(() => {
+    syncDescriptionToggles();
+  });
 }
 
 let scrollRevealObserver = null;
@@ -801,7 +955,10 @@ async function loadProducts() {
     console.warn("Could not load products from Firestore, using fallback catalog:", error);
   }
 
-  products = loaded.length ? loaded : [...fallbackProducts];
+  products = (loaded.length ? loaded : fallbackProducts).map((p) => ({
+    ...p,
+    ...normalizeProductPricing(p, p.price),
+  }));
   quantities = Object.fromEntries(
     products.map((p) => [p.id, p.inStock === false ? 0 : quantities[p.id] || 0]),
   );
